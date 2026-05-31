@@ -394,6 +394,14 @@ Then("the contract insights index should include bid competitiveness metrics", a
   assert.equal(insights.low_bid_by_supplier[0].one_bid_count, 1);
   assert.ok(Array.isArray(insights.sme_opportunities));
   assert.ok(insights.sme_opportunities.some((row) => row.category === "ICT / Software"));
+  assert.ok(Array.isArray(insights.sme_value_bands));
+  assert.ok(insights.sme_value_bands.some((row) => row.band === "EUR50k-100k"));
+  assert.ok(Array.isArray(insights.buyer_openness));
+  assert.ok(Array.isArray(insights.new_entrant_winners));
+  assert.ok(insights.new_entrant_winners.some((row) => row.supplier === "Acme Software"));
+  assert.ok(Array.isArray(insights.incumbency_risk));
+  assert.ok(insights.incumbency_risk.some((row) => row.category === "ICT / Software"));
+  assert.ok(Array.isArray(insights.recurring_demand));
   assert.equal(insights.distributions.supplier_award_counts.find((bin) => bin.label === "1").count, 2);
   assert.equal(insights.distributions.supplier_buyers_served.find((bin) => bin.label === "1").count, 2);
   assert.equal(insights.distributions.bid_counts.find((bin) => bin.label === "1").count, 1);
@@ -456,6 +464,9 @@ Then("the dashboard page should be available", async function () {
   assert.match(html, /SME Opportunity/);
   assert.match(html, /Companies By Awards Won/);
   assert.match(html, /Number Of Bids Distribution/);
+  assert.match(html, /Buyer Openness Scorecard/);
+  assert.match(html, /Recent New Entrant Winners/);
+  assert.match(html, /Recurring Buyer Demand/);
   assert.match(html, /Contract Table/);
 });
 

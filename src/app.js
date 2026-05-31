@@ -350,6 +350,42 @@ function renderSmeOpportunity() {
   renderHistogram(elements["sme-award-value-histogram"], state.contractInsights.distributions.award_values);
   renderHistogram(elements["sme-buyers-served-histogram"], state.contractInsights.distributions.supplier_buyers_served);
   renderHistogram(elements["sme-bid-count-histogram"], state.contractInsights.distributions.bid_counts);
+  renderBarList(
+    elements["sme-value-band-chart"],
+    (state.contractInsights.sme_value_bands ?? []).map((row) => ({ label: row.band, value: row.tender_count })),
+    { formatValue: formatInteger }
+  );
+  renderBarList(
+    elements["sme-buyer-openness-chart"],
+    (state.contractInsights.buyer_openness ?? []).slice(0, 10).map((row) => ({ label: row.buyer, value: row.openness_score })),
+    {
+      formatValue: (value) => safeNumber(value),
+      onClickLabel: (row) => navigateToBuyer(row.label, { preserveReturnScroll: true })
+    }
+  );
+  renderBarList(
+    elements["sme-incumbency-chart"],
+    [...(state.contractInsights.incumbency_risk ?? [])]
+      .sort((a, b) => a.incumbency_risk_score - b.incumbency_risk_score)
+      .slice(0, 10)
+      .map((row) => ({ label: row.category, value: 100 - row.incumbency_risk_score })),
+    {
+      formatValue: (value) => safeNumber(value),
+      onClickLabel: (row) => navigateToCategory(row.label, { preserveReturnScroll: true })
+    }
+  );
+  renderBarList(
+    elements["sme-recurring-demand-chart"],
+    (state.contractInsights.recurring_demand ?? []).slice(0, 10).map((row) => ({
+      label: `${row.buyer}: ${row.category}`,
+      value: row.tender_count,
+      row
+    })),
+    {
+      formatValue: formatInteger,
+      onClickLabel: (entry) => navigateToBuyer(entry.row.buyer, { preserveReturnScroll: true })
+    }
+  );
 
   renderTable(elements["sme-opportunity-table"], [
     { header: "Category", value: (row) => entityButton(row.category, () => navigateToLowCompetition("category", row.category, { preserveReturnScroll: true })), sortValue: (row) => row.category },
@@ -361,6 +397,37 @@ function renderSmeOpportunity() {
     eurColumn("Estimated budget", (row) => row.total_estimated_value_eur),
     percentOptionalColumn("Budget won", (row) => row.weighted_award_to_estimate_percent)
   ], opportunities, { limit: 50 });
+
+  renderTable(elements["sme-buyer-openness-table"], [
+    { header: "Buyer", value: (row) => entityButton(row.buyer, () => navigateToBuyer(row.buyer, { preserveReturnScroll: true })), sortValue: (row) => row.buyer },
+    numberColumn("Score", (row) => row.openness_score),
+    integerColumn("Tenders", (row) => row.tender_count),
+    integerColumn("SME-friendly", (row) => row.sme_friendly_count),
+    percentColumn("SME-friendly rate", (row) => row.sme_friendly_rate),
+    percentColumn("New entrant awards", (row) => row.new_entrant_award_rate),
+    percentColumn("Single/zero bid", (row) => row.single_bid_or_less_rate),
+    eurColumn("Estimated budget", (row) => row.total_estimated_value_eur)
+  ], state.contractInsights.buyer_openness ?? [], { limit: 50 });
+
+  renderTable(elements["sme-new-entrant-table"], [
+    { header: "Supplier", value: (row) => entityButton(row.supplier, () => navigateToCompany(row.supplier, { preserveReturnScroll: true })), sortValue: (row) => row.supplier },
+    dateColumn("First award", (row) => row.first_award_date),
+    { header: "Title", value: (row) => entityButton(row.title, () => navigateToContractSearch(row.title, { preserveReturnScroll: true })), sortValue: (row) => row.title },
+    { header: "Buyer", value: (row) => row.buyer_name ? entityButton(row.buyer_name, () => navigateToBuyer(row.buyer_name, { preserveReturnScroll: true })) : "Unknown", sortValue: (row) => row.buyer_name },
+    { header: "Category", value: (row) => entityButton(row.category, () => navigateToCategory(row.category, { preserveReturnScroll: true })), sortValue: (row) => row.category },
+    eurColumn("Awarded", (row) => row.awarded_value_eur),
+    integerColumn("Bids", (row) => row.no_of_bids_received)
+  ], state.contractInsights.new_entrant_winners ?? [], { limit: 50 });
+
+  renderTable(elements["sme-recurring-demand-table"], [
+    { header: "Buyer", value: (row) => entityButton(row.buyer, () => navigateToBuyer(row.buyer, { preserveReturnScroll: true })), sortValue: (row) => row.buyer },
+    { header: "Category", value: (row) => entityButton(row.category, () => navigateToCategory(row.category, { preserveReturnScroll: true })), sortValue: (row) => row.category },
+    integerColumn("Tenders", (row) => row.tender_count),
+    integerColumn("Active years", (row) => row.active_years),
+    textColumn("Latest year", (row) => row.latest_year),
+    eurColumn("Avg estimate", (row) => row.average_estimated_value_eur),
+    numberColumn("Median bids", (row) => row.median_bids)
+  ], state.contractInsights.recurring_demand ?? [], { limit: 50 });
 }
 
 function populateLowCompetitionValues(dimension) {
