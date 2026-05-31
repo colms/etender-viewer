@@ -9,5 +9,15 @@
     "adapter": "ogp-etenders-contract-notices",
     "merge_key": "Tender ID",
     "enabled": true
+  },
+  {
+    "id": "etenders-open-competitions",
+    "name": "Open eTenders Competitions",
+    "type": "csv",
+    "url": "",
+    "adapter": "ogp-etenders-contract-notices",
+    "source_kind": "open",
+    "merge_key": "Tender ID",
+    "enabled": false
   }
 ]

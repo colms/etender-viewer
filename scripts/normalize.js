@@ -24,8 +24,7 @@ async function main() {
   const manifest = await readJson(manifestPath, { sources: {} });
   const enabledSources = sources.filter((source) => source.enabled !== false);
 
-  const contracts = [];
-  const seenIds = new Set();
+  const contractsByTenderKey = new Map();
 
   for (const source of enabledSources) {
     const rawFilePath = await resolveRawFilePath(source, manifest);
@@ -43,13 +42,12 @@ async function main() {
         supplierAliases
       });
 
-      if (!seenIds.has(normalized.id)) {
-        seenIds.add(normalized.id);
-        contracts.push(normalized);
-      }
+      const existing = contractsByTenderKey.get(normalized.tender_key);
+      contractsByTenderKey.set(normalized.tender_key, existing ? mergeTenderRecords(existing, normalized) : normalized);
     }
   }
 
+  const contracts = [...contractsByTenderKey.values()];
   contracts.sort(compareContracts);
 
   await writeJson(path.join(processedDir, "contracts.json"), contracts);
@@ -115,7 +113,21 @@ function normalizeOgpEtendersRecord(record, context) {
       publicationDate,
       value: valueChoice
     }),
+    tender_key: buildTenderKey({
+      tenderId,
+      sourceNoticeUrl,
+      tedNoticeUrl,
+      tedAwardUrl,
+      title,
+      buyerName,
+      supplierName,
+      publicationDate,
+      value: valueChoice
+    }),
     source: record.source,
+    sources: [record.source],
+    source_kind: sourceKind(context.sourceConfig),
+    source_priority: sourcePriority(context.sourceConfig, hasAward),
     source_url: record.source_url,
     notice_url: sourceNoticeUrl,
     ted_notice_url: tedNoticeUrl,
@@ -211,6 +223,115 @@ function buildStableId(fields) {
   ].join("|"))}`;
 }
 
+function buildTenderKey(fields) {
+  if (fields.tenderId) {
+    return `tender:${fields.tenderId}`;
+  }
+
+  for (const url of [fields.sourceNoticeUrl, fields.tedNoticeUrl, fields.tedAwardUrl]) {
+    if (!url) {
+      continue;
+    }
+    const resourceId = extractResourceId(url);
+    if (resourceId) {
+      return `resource:${resourceId}`;
+    }
+  }
+
+  if (fields.sourceNoticeUrl) {
+    return `notice:${hash(fields.sourceNoticeUrl)}`;
+  }
+
+  return `fingerprint:${hash([
+    fields.title,
+    fields.buyerName,
+    fields.supplierName,
+    fields.publicationDate,
+    fields.value ?? ""
+  ].join("|"))}`;
+}
+
+function extractResourceId(value) {
+  const match = cleanText(value).match(/[?&]resourceId=(\d+)/i);
+  return match?.[1] ?? "";
+}
+
+function sourceKind(sourceConfig) {
+  return sourceConfig.source_kind ?? sourceConfig.record_kind ?? (sourceConfig.open_tenders ? "open" : "award-history");
+}
+
+function sourcePriority(sourceConfig, hasAward) {
+  if (Number.isFinite(sourceConfig.source_priority)) {
+    return sourceConfig.source_priority;
+  }
+  if (hasAward) {
+    return 100;
+  }
+  if (sourceKind(sourceConfig) === "open") {
+    return 10;
+  }
+  return 50;
+}
+
+function mergeTenderRecords(existing, incoming) {
+  const primary = incoming.source_priority >= existing.source_priority ? incoming : existing;
+  const secondary = primary === incoming ? existing : incoming;
+  const merged = { ...secondary, ...primary };
+
+  for (const key of Object.keys({ ...secondary, ...primary })) {
+    if (isBlankValue(merged[key]) && !isBlankValue(secondary[key])) {
+      merged[key] = secondary[key];
+    }
+  }
+
+  merged.sources = mergeSources(existing, incoming);
+  merged.source_kind = incoming.has_award || existing.has_award ? "award-history" : primary.source_kind;
+  merged.source_priority = Math.max(existing.source_priority, incoming.source_priority);
+  merged.has_award = Boolean(existing.has_award || incoming.has_award);
+  merged.award_published = Boolean(existing.award_published || incoming.award_published);
+  merged.tender_status = deriveMergedTenderStatus(existing, incoming, merged);
+  merged.value_confidence = merged.awarded_value_eur !== null
+    ? "exact"
+    : merged.estimated_value_eur !== null
+      ? "estimated"
+      : "missing";
+  merged.contract_value_eur = merged.awarded_value_eur ?? merged.estimated_value_eur;
+  merged.budget_value_eur = merged.estimated_value_eur;
+  merged.award_to_estimate_ratio = calculateAwardToEstimateRatio(merged.awarded_value_eur, merged.estimated_value_eur);
+  merged.award_to_estimate_percent = merged.award_to_estimate_ratio === null ? null : merged.award_to_estimate_ratio * 100;
+
+  return merged;
+}
+
+function isBlankValue(value) {
+  return value === "" || value === null || value === undefined || (Array.isArray(value) && value.length === 0);
+}
+
+function mergeSources(...records) {
+  const sources = new Set();
+  for (const record of records) {
+    for (const source of record.sources ?? [record.source]) {
+      if (source) {
+        sources.add(source);
+      }
+    }
+  }
+  return [...sources].sort();
+}
+
+function deriveMergedTenderStatus(existing, incoming, merged) {
+  if (existing.tender_status === "cancelled" || incoming.tender_status === "cancelled") {
+    return "cancelled";
+  }
+  if (merged.has_award) {
+    return "awarded";
+  }
+  if ([existing.tender_status, incoming.tender_status].includes("open")) {
+    return "open";
+  }
+  return merged.tender_status || "unknown";
+}
+
 function categorize({ cpvCodes, title, spendCategory, categoryMap }) {
   for (const code of cpvCodes) {
     const match = categoryMap.find((entry) => (
@@ -301,11 +422,19 @@ function deriveTenderStatus({ cancelledDate, hasAward, tenderSubmissionDeadline 
     return "awarded";
   }
 
+  if (tenderSubmissionDeadline && tenderSubmissionDeadline >= todayIsoDate()) {
+    return "open";
+  }
+
   if (tenderSubmissionDeadline) {
     return "published";
   }
 
   return "unknown";
+}
+
+function todayIsoDate() {
+  return new Date().toISOString().slice(0, 10);
 }
 
 function parseBoolean(value) {
@@ -395,6 +524,9 @@ function compareContracts(a, b) {
 function contractsToCsv(contracts) {
   const columns = [
     ["id", (row) => row.id],
+    ["tender_key", (row) => row.tender_key],
+    ["sources", (row) => row.sources],
+    ["source_kind", (row) => row.source_kind],
     ["tender_status", (row) => row.tender_status],
     ["has_award", (row) => row.has_award],
     ["title", (row) => row.title],

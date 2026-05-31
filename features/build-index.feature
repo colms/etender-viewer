@@ -11,6 +11,7 @@ Feature: Build analysis indexes
     And the company index should allocate supplier award value
     And the buyer index should include tender and supplier breakdowns
     And the contract insights index should include bid competitiveness metrics
+    And the built indexes should have internally consistent totals
 
   Scenario: Building indexes keeps complete sortable low-competition rows
     Given a temporary project with many low competition tenders

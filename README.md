@@ -170,6 +170,16 @@ This catches changed existing tenders as well as new tenders. That matters becau
 
 True network-level delta downloading still requires the source to publish an incremental endpoint, date-filtered export, or API that can return records changed since a timestamp. The current configured data.gov.ie/OGP source is a single CSV asset, so it cannot avoid downloading the full file when the asset changes. If an incremental source is added later, configure `delta.enabled` and `delta.url_template`; the downloader can substitute `{since}`, `{max_publication_date}`, and `{max_award_date}` from the previous `sync_state`, then upsert the returned changed rows into the same canonical CSV.
 
+## Open Tender Source Merge
+
+The normalizer supports adding a non-scraper open-tenders source alongside the award/completed source.
+
+- Records are grouped by a source-independent `tender_key`, based on `Tender ID`, eTenders `resourceId`, or a fallback fingerprint.
+- Open records can contribute early metadata such as title, buyer, deadline, estimate, category, procedure, and tender/source links.
+- Later award/completed records have higher priority and overwrite award-sensitive fields such as supplier, award date, awarded value, bid count, and `tender_status`.
+- The merged output keeps `sources` and `source_kind` so an LLM or analyst can see where the record came from.
+- `config/sources.json` includes a disabled `etenders-open-competitions` template. Enable it only when a reliable CSV/API/export source is available; do not use scraping.
+
 ## Downloader Behavior
 
 `scripts/download.js`:

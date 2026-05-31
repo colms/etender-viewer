@@ -62,9 +62,11 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.listen(port, host, () => {
-  console.log(`eTender Viewer running at http://${host}:${port}/`);
-});
+if (isMainModule()) {
+  server.listen(port, host, () => {
+    console.log(`eTender Viewer running at http://${host}:${port}/`);
+  });
+}
 
 function resolveRequestPath(rawUrl) {
   const url = new URL(rawUrl, `http://${host}:${port}`);
@@ -121,7 +123,7 @@ async function handleApiRequest(request, response) {
   return true;
 }
 
-function publicationNumberFromUrlOrValue(value) {
+export function publicationNumberFromUrlOrValue(value) {
   const match = String(value).match(/(\d{5,8}-20\d{2})/);
   if (!match) {
     throw new Error(`No TED publication number found in: ${value}`);
@@ -158,11 +160,11 @@ async function tedXml(publicationNumber) {
   return response.text();
 }
 
-function extractResourceIds(text) {
+export function extractResourceIds(text) {
   return [...new Set([...decodeURIComponent(text).matchAll(/resourceId=(\d+)/g)].map((match) => match[1]))].sort();
 }
 
-function extractContractFolderId(xmlText) {
+export function extractContractFolderId(xmlText) {
   const match = xmlText.match(/<(?:[^:>]+:)?ContractFolderID(?:\s[^>]*)?>([^<]+)<\/(?:[^:>]+:)?ContractFolderID>/);
   return match?.[1]?.trim() || "";
 }
@@ -190,8 +192,16 @@ async function tedSearchPublicationNumbers(query) {
     .filter(Boolean);
 }
 
-function etendersDocumentUrl(resourceId) {
+export function etendersDocumentUrl(resourceId) {
   return `https://www.etenders.gov.ie/epps/dps/prepareViewCfTDPSWS.do?resourceId=${encodeURIComponent(resourceId)}`;
+}
+
+function isMainModule() {
+  return process.argv[1] && import.meta.url === pathToFileUrl(process.argv[1]);
+}
+
+function pathToFileUrl(filePath) {
+  return new URL(`file://${path.resolve(filePath).replace(/\\/g, "/")}`).href;
 }
 
 function safeJoin(baseDir, relativePath) {

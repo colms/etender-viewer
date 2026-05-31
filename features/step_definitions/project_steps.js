@@ -5,6 +5,13 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { After, Given, Then, When } from "@cucumber/cucumber";
+import { compareFilterValue, filterOperators } from "../../src/table.js";
+import {
+  etendersDocumentUrl,
+  extractContractFolderId,
+  extractResourceIds,
+  publicationNumberFromUrlOrValue
+} from "../../scripts/serve.js";
 
 const repoRoot = path.resolve(".");
 
@@ -32,6 +39,55 @@ Given("a temporary project with many low competition tenders", async function ()
   await setupTemporaryProject(this, { sourceUnavailable: false, writeRawFile: true });
   const csv = manyLowCompetitionCsv(505);
   await writeFile(path.join(this.tempRoot, "data", "raw", "sample-etenders.csv"), csv);
+});
+
+Given("a temporary project with open and awarded records for the same tender", async function () {
+  await setupTemporaryProject(this, { sourceUnavailable: false, writeRawFile: false });
+  const header = sampleCsv.split("\n")[0];
+  const openRow = "2001,NULL,Donegal County Council,NULL,NULL,Open network support,02/01/2025,Classic,Bespoke,72212200,Networking software,72212200,\"Information and Communication Technology, and Office Equipment\",Services,National,Open Procedure,31/12/2099,MEAT,75000,36,NULL,NULL,NULL,NULL,NULL,NULL,NULL,https://example.test/notice/2001,NULL,ED Platform";
+  const awardRow = "2001,NULL,Donegal County Council,NULL,NULL,Open network support,02/01/2025,Classic,Bespoke,72212200,Networking software,72212200,\"Information and Communication Technology, and Office Equipment\",Services,National,Open Procedure,31/12/2099,MEAT,75000,36,NULL,20/03/2025,90000,3,1,Awarded Supplier Ltd,1,https://example.test/notice/2001,https://example.test/award/2001,ED Platform";
+  await writeFile(path.join(this.tempRoot, "data", "raw", "sample-open.csv"), `${header}\n${openRow}\n`);
+  await writeFile(path.join(this.tempRoot, "data", "raw", "sample-awards.csv"), `${header}\n${awardRow}\n`);
+  await writeJson(path.join(this.tempRoot, "config", "sources.json"), [
+    {
+      id: "sample-open",
+      name: "Sample Open",
+      type: "csv",
+      filename: "sample-open.csv",
+      url: "https://example.test/open.csv",
+      adapter: "ogp-etenders-contract-notices",
+      source_kind: "open",
+      source_priority: 10,
+      enabled: true
+    },
+    {
+      id: "sample-awards",
+      name: "Sample Awards",
+      type: "csv",
+      filename: "sample-awards.csv",
+      url: "https://example.test/awards.csv",
+      adapter: "ogp-etenders-contract-notices",
+      source_kind: "award-history",
+      source_priority: 100,
+      enabled: true
+    }
+  ]);
+});
+
+Given("a temporary project with open and awarded resource ID records without tender IDs", async function () {
+  await setupTemporaryProject(this, { sourceUnavailable: false, writeRawFile: false });
+  const header = sampleCsv.split("\n")[0];
+  const openRow = ",NULL,Galway City Council,NULL,NULL,Resource linked support,02/01/2025,Classic,Bespoke,72212200,Networking software,72212200,\"Information and Communication Technology, and Office Equipment\",Services,National,Open Procedure,31/12/2099,MEAT,60000,12,NULL,NULL,NULL,NULL,NULL,NULL,NULL,https://www.etenders.gov.ie/epps/cft/prepareViewCfTWS.do?resourceId=777,NULL,ED Platform";
+  const awardRow = ",NULL,Galway City Council,NULL,NULL,Resource linked support,02/01/2025,Classic,Bespoke,72212200,Networking software,72212200,\"Information and Communication Technology, and Office Equipment\",Services,National,Open Procedure,31/12/2099,MEAT,NULL,12,NULL,20/03/2025,55000,2,1,Resource Winner Ltd,1,https://www.etenders.gov.ie/epps/cft/prepareViewCfTWS.do?resourceId=777,https://example.test/award/resource-777,ED Platform";
+  await writeOpenAwardSources(this, header, openRow, awardRow);
+});
+
+Given("a temporary project with blank and zero bid counts", async function () {
+  await setupTemporaryProject(this, { sourceUnavailable: false, writeRawFile: false });
+  const header = sampleCsv.split("\n")[0];
+  const blankBidRow = "3001,NULL,Donegal County Council,NULL,NULL,Blank bids,02/01/2025,Classic,Bespoke,72212200,Networking software,72212200,\"Information and Communication Technology, and Office Equipment\",Services,National,Open Procedure,14/02/2025,MEAT,75000,36,NULL,NULL,NULL,NULL,NULL,NULL,NULL,https://example.test/notice/3001,NULL,ED Platform";
+  const zeroBidRow = "3002,NULL,Donegal County Council,NULL,NULL,Zero bids,03/01/2025,Classic,Bespoke,72212200,Networking software,72212200,\"Information and Communication Technology, and Office Equipment\",Services,National,Open Procedure,15/02/2025,MEAT,85000,36,NULL,NULL,NULL,0,NULL,NULL,NULL,https://example.test/notice/3002,NULL,ED Platform";
+  await writeFile(path.join(this.tempRoot, "data", "raw", "sample-etenders.csv"), `${header}\n${blankBidRow}\n${zeroBidRow}\n`);
 });
 
 Given("a temporary project with built dashboard data", async function () {
@@ -143,7 +199,7 @@ Then("the failure should mention the configured source", function () {
 
 Then("normalization should succeed", function () {
   assert.equal(this.lastRun.code, 0, this.lastRun.combined);
-  assert.match(this.lastRun.combined, /Normalized 4 tenders\./);
+  assert.match(this.lastRun.combined, /Normalized \d+ tenders\./);
 });
 
 Then("the index build should succeed", function () {
@@ -190,9 +246,49 @@ Then("the published tender should include estimated budget fields without invent
   assert.equal(published.category, "Construction");
 });
 
+Then("the open tender should be overwritten by the awarded tender", async function () {
+  const contracts = await readJson(path.join(this.tempRoot, "data", "processed", "contracts.json"));
+  assert.equal(contracts.length, 1);
+  const contract = contracts[0];
+  assert.equal(contract.tender_key, "tender:2001");
+  assert.equal(contract.id, "sample-awards:2001");
+  assert.equal(contract.tender_status, "awarded");
+  assert.equal(contract.has_award, true);
+  assert.equal(contract.awarded_value_eur, 90000);
+  assert.equal(contract.estimated_value_eur, 75000);
+  assert.equal(contract.no_of_bids_received, 3);
+  assert.equal(contract.supplier_name, "Awarded Supplier Ltd");
+  assert.deepEqual(contract.sources, ["sample-awards", "sample-open"]);
+  assert.equal(contract.notice_url, "https://example.test/award/2001");
+  assert.equal(contract.tender_submission_deadline, "2099-12-31");
+});
+
+Then("the resource ID records should merge into one awarded tender", async function () {
+  const contracts = await readJson(path.join(this.tempRoot, "data", "processed", "contracts.json"));
+  assert.equal(contracts.length, 1);
+  const contract = contracts[0];
+  assert.equal(contract.tender_key, "resource:777");
+  assert.equal(contract.tender_status, "awarded");
+  assert.equal(contract.has_award, true);
+  assert.equal(contract.estimated_value_eur, 60000);
+  assert.equal(contract.awarded_value_eur, 55000);
+  assert.equal(contract.supplier_name, "Resource Winner Ltd");
+  assert.deepEqual(contract.sources, ["sample-awards", "sample-open"]);
+});
+
+Then("blank bid counts should stay missing while literal zero is preserved", async function () {
+  const contracts = await readJson(path.join(this.tempRoot, "data", "processed", "contracts.json"));
+  const blank = contracts.find((contract) => contract.title === "Blank bids");
+  const zero = contracts.find((contract) => contract.title === "Zero bids");
+  assert.ok(blank);
+  assert.ok(zero);
+  assert.equal(blank.no_of_bids_received, null);
+  assert.equal(zero.no_of_bids_received, 0);
+});
+
 Then("the processed CSV should be written", async function () {
   const contents = await readFile(path.join(this.tempRoot, "data", "processed", "contracts.csv"), "utf8");
-  assert.match(contents, /id,tender_status,has_award,title,buyer_name/);
+  assert.match(contents, /id,tender_key,sources,source_kind,tender_status,has_award,title,buyer_name/);
   assert.match(contents, /sample-etenders:1001/);
 });
 
@@ -304,12 +400,48 @@ Then("the contract insights index should include bid competitiveness metrics", a
   assert.ok(insights.distributions.award_values.some((bin) => bin.count > 0));
 });
 
+Then("the built indexes should have internally consistent totals", async function () {
+  const summary = await readJson(path.join(this.tempRoot, "data", "processed", "summary.json"));
+  const byCategory = await readJson(path.join(this.tempRoot, "data", "processed", "by-category.json"));
+  const insights = await readJson(path.join(this.tempRoot, "data", "processed", "contract-insights.json"));
+
+  const categoryTenderTotal = Object.values(byCategory).reduce((total, category) => total + category.total_tenders, 0);
+  const categoryAwardedTotal = Object.values(byCategory).reduce((total, category) => total + category.total_awarded_value_eur, 0);
+  assert.equal(categoryTenderTotal, summary.total_tenders);
+  assert.equal(Number(categoryAwardedTotal.toFixed(2)), Number(summary.total_awarded_value_eur.toFixed(2)));
+
+  const bidDistributionTotal = insights.distributions.bid_counts.reduce((total, bin) => total + bin.count, 0);
+  assert.equal(bidDistributionTotal, insights.overall.known_bid_count);
+
+  const lowBidCategoryTotal = insights.low_bid_by_category.reduce((total, row) => total + row.low_bid_count, 0);
+  assert.equal(lowBidCategoryTotal, insights.low_bid_contracts.length);
+});
+
 Then("the low competition insight indexes should not be capped", async function () {
   const insights = await readJson(path.join(this.tempRoot, "data", "processed", "contract-insights.json"));
   assert.equal(insights.low_bid_contracts.length, 505);
   assert.equal(insights.low_bid_by_buyer.length, 505);
   assert.equal(insights.low_bid_by_supplier.length, 505);
   assert.ok(insights.low_bid_contracts.some((row) => row.awarded_value_eur === 10));
+});
+
+Then("the table filter helpers should support numeric, date, and text operators", function () {
+  assert.ok(filterOperators("number").some((operator) => operator.value === ">="));
+  assert.ok(filterOperators("date").some((operator) => operator.value === "before"));
+  assert.ok(filterOperators("text").some((operator) => operator.value === "not-contains"));
+  assert.equal(compareFilterValue(5, "3", ">=", "number"), true);
+  assert.equal(compareFilterValue(5, "5", "<", "number"), false);
+  assert.equal(compareFilterValue("2025-02-01", "2025-01-31", "after", "date"), true);
+  assert.equal(compareFilterValue("2025-02-01", "2025-02-01", "before", "date"), false);
+  assert.equal(compareFilterValue("Network Software", "software", "contains", "text"), true);
+  assert.equal(compareFilterValue("Network Software", "cleaning", "not-contains", "text"), true);
+});
+
+Then("the resolver helpers should parse TED publication numbers and eTenders resource IDs", function () {
+  assert.equal(publicationNumberFromUrlOrValue("https://ted.europa.eu/en/notice/-/detail/828726-2025"), "828726-2025");
+  assert.deepEqual(extractResourceIds("https://www.etenders.gov.ie/epps/dps/prepareViewCfTDPSWS.do?resourceId=123&next=resourceId%3D456"), ["123", "456"]);
+  assert.equal(extractContractFolderId("<cbc:ContractFolderID>ABC-123</cbc:ContractFolderID>"), "ABC-123");
+  assert.equal(etendersDocumentUrl("123"), "https://www.etenders.gov.ie/epps/dps/prepareViewCfTDPSWS.do?resourceId=123");
 });
 
 Then("the dashboard page should be available", async function () {
@@ -559,6 +691,35 @@ async function readJson(filePath) {
 
 async function writeJson(filePath, value) {
   await writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+async function writeOpenAwardSources(world, header, openRow, awardRow) {
+  await writeFile(path.join(world.tempRoot, "data", "raw", "sample-open.csv"), `${header}\n${openRow}\n`);
+  await writeFile(path.join(world.tempRoot, "data", "raw", "sample-awards.csv"), `${header}\n${awardRow}\n`);
+  await writeJson(path.join(world.tempRoot, "config", "sources.json"), [
+    {
+      id: "sample-open",
+      name: "Sample Open",
+      type: "csv",
+      filename: "sample-open.csv",
+      url: "https://example.test/open.csv",
+      adapter: "ogp-etenders-contract-notices",
+      source_kind: "open",
+      source_priority: 10,
+      enabled: true
+    },
+    {
+      id: "sample-awards",
+      name: "Sample Awards",
+      type: "csv",
+      filename: "sample-awards.csv",
+      url: "https://example.test/awards.csv",
+      adapter: "ogp-etenders-contract-notices",
+      source_kind: "award-history",
+      source_priority: 100,
+      enabled: true
+    }
+  ]);
 }
 
 function categoryMapFixture() {

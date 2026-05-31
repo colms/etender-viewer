@@ -108,6 +108,7 @@ function renderOverview() {
     ["Tenders", formatInteger(state.summary.total_tenders)],
     ["Estimated budget", formatEUR(state.summary.total_estimated_value_eur)],
     ["Awarded contracts", formatInteger(state.summary.total_contracts)],
+    ["Open tenders", formatInteger(state.summary.tenders_by_status.open ?? 0)],
     ["Awarded value", formatEUR(state.summary.total_awarded_value_eur)],
     ["Suppliers", formatInteger(state.summary.unique_suppliers)],
     ["Buyers", formatInteger(state.summary.unique_buyers)]
@@ -1100,13 +1101,14 @@ function supplierButtons(row, options = {}) {
 
 function exportFilteredContracts() {
   const rows = [
-    ["id", "title", "buyer", "supplier", "category", "publication_date", "award_date", "value_eur", "notice_url"],
+    ["id", "title", "buyer", "supplier", "category", "status", "publication_date", "award_date", "value_eur", "notice_url"],
     ...state.filteredContracts.map((contract) => [
       contract.id,
       contract.title,
       contract.buyer_name,
       contract.supplier_name,
       contract.category,
+      contract.tender_status,
       contract.publication_date,
       contract.award_date,
       contract.contract_value_eur ?? "",

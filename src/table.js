@@ -379,7 +379,7 @@ function rowMatchesFilter(row, filterableColumns, filter) {
   return compareFilterValue(value, filter.value, filter.operator, column.type);
 }
 
-function compareFilterValue(rawValue, rawFilter, operator, type) {
+export function compareFilterValue(rawValue, rawFilter, operator, type) {
   if (rawValue === null || rawValue === undefined || rawValue === "") {
     return false;
   }
@@ -418,7 +418,7 @@ function compareFilterValue(rawValue, rawFilter, operator, type) {
   return value.includes(filter);
 }
 
-function filterOperators(type) {
+export function filterOperators(type) {
   if (type === "number") {
     return [
       { value: ">=", label: ">=" },
