@@ -202,6 +202,10 @@ main {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+#sme-opportunity .dashboard-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .panel {
   min-width: 0;
   padding: 18px;
@@ -321,8 +325,99 @@ button.bar-label:focus-visible,
   font-variant-numeric: tabular-nums;
 }
 
+.histogram {
+  display: grid;
+  gap: 9px;
+}
+
+.histogram-row {
+  display: grid;
+  grid-template-columns: minmax(86px, 0.55fr) minmax(100px, 1fr) minmax(112px, max-content);
+  gap: 10px;
+  align-items: center;
+  font-size: 0.88rem;
+}
+
+.histogram-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.histogram-track {
+  min-width: 0;
+  height: 18px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #edf0eb;
+}
+
+.histogram-fill {
+  height: 100%;
+  min-width: 2px;
+  border-radius: inherit;
+  background: var(--coral);
+}
+
+.histogram-value {
+  min-width: 0;
+  max-width: 144px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .table-panel {
   overflow: hidden;
+}
+
+.table-filter-bar {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f9faf7;
+}
+
+.table-filter-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(120px, 0.55fr) minmax(140px, 0.7fr) max-content;
+  gap: 8px;
+  align-items: center;
+}
+
+.table-filter-row select,
+.table-filter-row input {
+  min-height: 34px;
+  padding: 6px 8px;
+}
+
+.table-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.table-filter-actions button,
+.table-filter-remove {
+  min-height: 34px;
+  padding: 6px 10px;
+}
+
+.table-filter-summary {
+  margin-left: auto;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .table-wrap {
@@ -423,13 +518,30 @@ a {
     gap: 4px;
   }
 
-  .bar-value {
+  .histogram-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .bar-value,
+  .histogram-value {
     text-align: left;
+  }
+
+  .table-filter-row {
+    grid-template-columns: 1fr;
+  }
+
+  .table-filter-summary {
+    width: 100%;
+    margin-left: 0;
+    padding-bottom: 0;
   }
 }
 
 @media (max-width: 960px) {
-  #contract-insights .dashboard-grid {
+  #contract-insights .dashboard-grid,
+  #sme-opportunity .dashboard-grid {
     grid-template-columns: 1fr;
   }
 }

@@ -25,6 +25,7 @@
       <button class="tab" type="button" data-tab="buyer">Buyer Explorer</button>
       <button class="tab" type="button" data-tab="contract-insights">Contract Insights</button>
       <button class="tab" type="button" data-tab="low-competition">Low Competition Detail</button>
+      <button class="tab" type="button" data-tab="sme-opportunity">SME Opportunity</button>
       <button class="tab" type="button" data-tab="contracts">Contract Table</button>
     </nav>
 
@@ -53,6 +54,14 @@
             <h3>Top Buyers By Estimated Budget</h3>
             <div id="top-buyers-chart"></div>
           </section>
+          <section class="panel">
+            <h3>Supplier Award Count Distribution</h3>
+            <div id="overview-supplier-awards-histogram"></div>
+          </section>
+          <section class="panel">
+            <h3>Award Value Distribution</h3>
+            <div id="overview-award-value-histogram"></div>
+          </section>
         </div>
       </section>
 
@@ -76,6 +85,14 @@
           <section class="panel">
             <h3>Top Suppliers By Awarded Value</h3>
             <div id="category-supplier-value-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Supplier Awards Won Distribution</h3>
+            <div id="category-supplier-awards-histogram"></div>
+          </section>
+          <section class="panel">
+            <h3>Supplier Buyers Served Distribution</h3>
+            <div id="category-buyers-served-histogram"></div>
           </section>
         </div>
         <section class="panel table-panel">
@@ -111,6 +128,14 @@
             <h3>Top Buyers</h3>
             <div id="company-buyer-chart"></div>
           </section>
+          <section class="panel">
+            <h3>Award Value Distribution</h3>
+            <div id="company-award-value-histogram"></div>
+          </section>
+          <section class="panel">
+            <h3>Bid Count Distribution</h3>
+            <div id="company-bid-count-histogram"></div>
+          </section>
         </div>
         <section class="panel table-panel">
           <h3>Recent Awards</h3>
@@ -144,6 +169,14 @@
           <section class="panel">
             <h3>Top Suppliers</h3>
             <div id="buyer-supplier-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Tender Value Distribution</h3>
+            <div id="buyer-tender-value-histogram"></div>
+          </section>
+          <section class="panel">
+            <h3>Supplier Award Count Distribution</h3>
+            <div id="buyer-supplier-awards-histogram"></div>
           </section>
         </div>
         <section class="panel table-panel">
@@ -186,6 +219,22 @@
           <section class="panel">
             <h3>Largest Award-To-Estimate Outliers</h3>
             <div id="award-estimate-outlier-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Number Of Bids Distribution</h3>
+            <div id="bid-count-histogram"></div>
+          </section>
+          <section class="panel">
+            <h3>Supplier Buyers Served Distribution</h3>
+            <div id="supplier-buyers-served-histogram"></div>
+          </section>
+          <section class="panel">
+            <h3>Buyer Tender Count Distribution</h3>
+            <div id="buyer-tender-count-histogram"></div>
+          </section>
+          <section class="panel">
+            <h3>Estimated Value Distribution</h3>
+            <div id="estimated-value-histogram"></div>
           </section>
         </div>
         <section class="panel table-panel">
@@ -249,10 +298,56 @@
             <h3>Awarded Suppliers In This Segment</h3>
             <div id="low-competition-suppliers-chart"></div>
           </section>
+          <section class="panel">
+            <h3>Award Value Distribution</h3>
+            <div id="low-competition-award-value-histogram"></div>
+          </section>
+          <section class="panel">
+            <h3>Estimated Value Distribution</h3>
+            <div id="low-competition-estimated-value-histogram"></div>
+          </section>
         </div>
         <section class="panel table-panel">
           <h3>Low-Competition Contracts</h3>
           <div id="low-competition-contract-table"></div>
+        </section>
+      </section>
+
+      <section id="sme-opportunity" class="view" aria-labelledby="sme-opportunity-title">
+        <div class="section-heading">
+          <h2 id="sme-opportunity-title">SME Opportunity</h2>
+          <p>Find categories where a new entrant may have a realistic path: enough tender volume, weaker competition, visible budgets, and contract sizes that are not only mega-awards.</p>
+        </div>
+        <div id="sme-opportunity-kpis" class="kpi-grid"></div>
+        <div class="dashboard-grid">
+          <section class="panel">
+            <h3>Best Entry Categories</h3>
+            <div id="sme-opportunity-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Low Competition Rate</h3>
+            <div id="sme-low-competition-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Companies By Awards Won</h3>
+            <div id="sme-supplier-awards-histogram"></div>
+          </section>
+          <section class="panel">
+            <h3>Contract Award Value Bands</h3>
+            <div id="sme-award-value-histogram"></div>
+          </section>
+          <section class="panel">
+            <h3>Companies By Buyers Served</h3>
+            <div id="sme-buyers-served-histogram"></div>
+          </section>
+          <section class="panel">
+            <h3>Bids Per Tender</h3>
+            <div id="sme-bid-count-histogram"></div>
+          </section>
+        </div>
+        <section class="panel table-panel">
+          <h3>SME Category Scorecard</h3>
+          <div id="sme-opportunity-table"></div>
         </section>
       </section>
 
@@ -264,7 +359,7 @@
         <div class="toolbar table-toolbar">
           <label>
             Search
-            <input id="contract-search" type="search" placeholder="Title, buyer, supplier, CPV">
+            <input id="contract-search" type="search" placeholder="Title, buyer, supplier">
           </label>
           <label>
             Category

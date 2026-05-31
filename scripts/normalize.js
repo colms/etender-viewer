@@ -176,6 +176,8 @@ async function loadAdapter(adapterName) {
 async function resolveRawFilePath(source, manifest) {
   const manifestEntry = manifest.sources?.[source.id];
   const candidates = [
+    manifestEntry?.canonical_filename,
+    source.canonical_filename,
     manifestEntry?.local_filename,
     source.filename,
     `${source.id}.${source.type ?? "csv"}`

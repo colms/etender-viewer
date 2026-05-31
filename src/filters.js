@@ -19,9 +19,7 @@ export function filterContracts(contracts, filters) {
       contract.title,
       contract.buyer_name,
       contract.supplier_name,
-      contract.category,
-      contract.main_cpv,
-      ...(contract.cpv_codes ?? [])
+      contract.category
     ].join(" ").toLowerCase();
     return haystack.includes(search);
   });

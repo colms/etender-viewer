@@ -28,6 +28,12 @@ Given("a temporary project with downloaded sample eTenders CSV data", async func
   await setupTemporaryProject(this, { sourceUnavailable: false, writeRawFile: true });
 });
 
+Given("a temporary project with many low competition tenders", async function () {
+  await setupTemporaryProject(this, { sourceUnavailable: false, writeRawFile: true });
+  const csv = manyLowCompetitionCsv(505);
+  await writeFile(path.join(this.tempRoot, "data", "raw", "sample-etenders.csv"), csv);
+});
+
 Given("a temporary project with built dashboard data", async function () {
   await setupTemporaryProject(this, { sourceUnavailable: false, writeRawFile: true });
   const normalizeRun = await runNodeScript("scripts/normalize.js", this.tempRoot);
@@ -50,6 +56,11 @@ When("I run the downloader again", async function () {
 
 When("the configured source becomes unavailable", async function () {
   await stopServer(this);
+});
+
+When("the configured source has one changed tender and one new tender", function () {
+  this.sourceCsv = updatedSampleCsv();
+  this.sourceEtag = '"sample-etag-v2"';
 });
 
 When("I run the normalizer", async function () {
@@ -93,15 +104,32 @@ Then("the manifest should record the source metadata", async function () {
   const manifest = await readJson(path.join(this.tempRoot, "data", "cache", "download-manifest.json"));
   const source = manifest.sources["sample-etenders"];
   assert.equal(source.local_filename, "sample-etenders.csv");
+  assert.equal(source.canonical_filename, "sample-etenders.canonical.csv");
   assert.equal(source.file_size, Buffer.byteLength(sampleCsv));
   assert.equal(source.etag, '"sample-etag"');
   assert.match(source.sha256, /^[a-f0-9]{64}$/);
+  assert.equal(source.sync_state.canonical_rows, 4);
 });
 
 Then("the second download should be skipped as unchanged", function () {
   const secondRun = this.runs.at(-1);
   assert.equal(secondRun.code, 0, secondRun.combined);
   assert.match(secondRun.combined, /\[skipped\] sample-etenders: remote reports unchanged/);
+});
+
+Then("the canonical raw CSV should contain the changed and new tenders", async function () {
+  assert.equal(this.lastRun.code, 0, this.lastRun.combined);
+  assert.match(this.lastRun.combined, /\[merged\] sample-etenders: 1 inserted, 1 updated/);
+  const contents = await readFile(path.join(this.tempRoot, "data", "raw", "sample-etenders.canonical.csv"), "utf8");
+  assert.match(contents, /1005/);
+  assert.match(contents, /Acme Software Ltd/);
+  assert.match(contents, /90000/);
+
+  const manifest = await readJson(path.join(this.tempRoot, "data", "cache", "download-manifest.json"));
+  const syncState = manifest.sources["sample-etenders"].sync_state;
+  assert.equal(syncState.canonical_rows, 5);
+  assert.equal(syncState.inserted, 1);
+  assert.equal(syncState.updated, 1);
 });
 
 Then("the download should succeed using the local raw file", function () {
@@ -120,7 +148,7 @@ Then("normalization should succeed", function () {
 
 Then("the index build should succeed", function () {
   assert.equal(this.lastRun.code, 0, this.lastRun.combined);
-  assert.match(this.lastRun.combined, /Built indexes for 4 tenders\./);
+  assert.match(this.lastRun.combined, /Built indexes for \d+ tenders\./);
 });
 
 Then("the processed JSON should contain {int} tenders", async function (count) {
@@ -268,6 +296,20 @@ Then("the contract insights index should include bid competitiveness metrics", a
   assert.equal(insights.low_bid_by_buyer[0].buyer, "Sample County Council");
   assert.equal(insights.low_bid_by_supplier[0].supplier, "Placeholder Supplier");
   assert.equal(insights.low_bid_by_supplier[0].one_bid_count, 1);
+  assert.ok(Array.isArray(insights.sme_opportunities));
+  assert.ok(insights.sme_opportunities.some((row) => row.category === "ICT / Software"));
+  assert.equal(insights.distributions.supplier_award_counts.find((bin) => bin.label === "1").count, 2);
+  assert.equal(insights.distributions.supplier_buyers_served.find((bin) => bin.label === "1").count, 2);
+  assert.equal(insights.distributions.bid_counts.find((bin) => bin.label === "1").count, 1);
+  assert.ok(insights.distributions.award_values.some((bin) => bin.count > 0));
+});
+
+Then("the low competition insight indexes should not be capped", async function () {
+  const insights = await readJson(path.join(this.tempRoot, "data", "processed", "contract-insights.json"));
+  assert.equal(insights.low_bid_contracts.length, 505);
+  assert.equal(insights.low_bid_by_buyer.length, 505);
+  assert.equal(insights.low_bid_by_supplier.length, 505);
+  assert.ok(insights.low_bid_contracts.some((row) => row.awarded_value_eur === 10));
 });
 
 Then("the dashboard page should be available", async function () {
@@ -279,6 +321,9 @@ Then("the dashboard page should be available", async function () {
   assert.match(html, /Contract Insights/);
   assert.match(html, /Zero And One-Bid Contracts By Category/);
   assert.match(html, /Low Competition Detail/);
+  assert.match(html, /SME Opportunity/);
+  assert.match(html, /Companies By Awards Won/);
+  assert.match(html, /Number Of Bids Distribution/);
   assert.match(html, /Contract Table/);
 });
 
@@ -304,6 +349,15 @@ Then("the dashboard script should include company and buyer navigation", async f
   assert.match(script, /replaceCurrentScrollState/);
   assert.match(script, /restoreRouteScroll/);
   assert.match(script, /entityButton/);
+
+  const tableResponse = await fetch(`http://127.0.0.1:${this.dashboardPort}/table.js`);
+  assert.equal(tableResponse.status, 200);
+  const tableScript = await tableResponse.text();
+  assert.match(tableScript, /table-filter-bar/);
+  assert.match(tableScript, /tableFilters/);
+  assert.match(tableScript, /filterOperators/);
+  assert.match(tableScript, /on-or-before/);
+  assert.match(tableScript, /not-contains/);
 });
 
 Then("the summary data should be available through the server", async function () {
@@ -349,6 +403,8 @@ async function setupTemporaryProject(world, { sourceUnavailable, writeRawFile })
   await mkdir(path.join(world.tempRoot, "data", "raw"), { recursive: true });
   await mkdir(path.join(world.tempRoot, "data", "cache"), { recursive: true });
   await mkdir(path.join(world.tempRoot, "data", "processed"), { recursive: true });
+  world.sourceCsv = sampleCsv;
+  world.sourceEtag = '"sample-etag"';
 
   const sourceUrl = sourceUnavailable
     ? "http://127.0.0.1:1/sample.csv"
@@ -387,9 +443,9 @@ function startServer(world) {
     world.requestCount = 0;
     world.server = createServer((request, response) => {
       world.requestCount += 1;
-      if (request.headers["if-none-match"] === '"sample-etag"') {
+      if (request.headers["if-none-match"] === world.sourceEtag) {
         response.writeHead(304, {
-          ETag: '"sample-etag"',
+          ETag: world.sourceEtag,
           "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT"
         });
         response.end();
@@ -398,10 +454,10 @@ function startServer(world) {
 
       response.writeHead(200, {
         "Content-Type": "text/csv; charset=utf-8",
-        ETag: '"sample-etag"',
+        ETag: world.sourceEtag,
         "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT"
       });
-      response.end(sampleCsv);
+      response.end(world.sourceCsv);
     });
 
     world.server.listen(0, "127.0.0.1", () => {
@@ -528,4 +584,59 @@ function categoryMapFixture() {
       keywords: []
     }
   ];
+}
+
+function manyLowCompetitionCsv(count) {
+  const header = sampleCsv.split("\n")[0];
+  const rows = [];
+  for (let index = 1; index <= count; index += 1) {
+    const estimated = 1000 + index;
+    const awarded = index === count ? 10 : 5000 + index;
+    rows.push([
+      2000 + index,
+      "NULL",
+      `Buyer ${index}`,
+      "NULL",
+      "NULL",
+      `Low competition tender ${index}`,
+      "02/01/2025",
+      "Classic",
+      "Bespoke",
+      "72212200",
+      "Networking software",
+      "72212200",
+      "\"Information and Communication Technology, and Office Equipment\"",
+      "Services",
+      "National",
+      "Open Procedure",
+      "14/02/2025",
+      "MEAT",
+      estimated,
+      12,
+      "NULL",
+      "20/03/2025",
+      awarded,
+      1,
+      1,
+      `Supplier ${index} Ltd`,
+      1,
+      `https://example.test/notice/${2000 + index}`,
+      `https://example.test/award/${2000 + index}`,
+      "ED Platform"
+    ].join(","));
+  }
+  return `${header}\n${rows.join("\n")}`;
+}
+
+function updatedSampleCsv() {
+  const [header, ...rows] = sampleCsv.split("\n");
+  const updatedRows = rows.map((row) => (
+    row.startsWith("1001,")
+      ? row.replace(",70000,4,2,", ",90000,4,2,")
+      : row
+  ));
+  updatedRows.push(
+    "1005,NULL,Galway City Council,NULL,NULL,Small software support,06/01/2025,Classic,Bespoke,72212200,Networking software,72212200,\"Information and Communication Technology, and Office Equipment\",Services,National,Open Procedure,18/02/2025,MEAT,45000,12,NULL,22/03/2025,42000,1,1,New Entrant Ltd,1,https://example.test/notice/1005,https://example.test/award/1005,ED Platform"
+  );
+  return `${header}\n${updatedRows.join("\n")}`;
 }

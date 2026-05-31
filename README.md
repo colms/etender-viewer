@@ -108,6 +108,7 @@ Examples:
 
 ```text
 http://127.0.0.1:4173/?view=contract-insights
+http://127.0.0.1:4173/?view=sme-opportunity
 http://127.0.0.1:4173/?view=low-competition&dimension=category&value=ICT%20%2F%20Software
 http://127.0.0.1:4173/?view=category&category=Construction
 http://127.0.0.1:4173/?view=company&company=Ernst%20And%20Young
@@ -154,31 +155,20 @@ Known useful CSV columns include:
 
 ## Update And Delta Behavior
 
-The current downloader is idempotent, but it does not yet perform true source-side delta downloads.
+The downloader is delta-ready locally.
 
-Current behavior:
+Current behavior with the configured OGP CSV:
 
 - On each `npm run download`, the script asks the server whether the configured CSV changed using `ETag` and `Last-Modified`.
 - If the remote file is unchanged, it skips downloading.
-- If the remote file changed, it downloads the full replacement CSV snapshot.
-- `npm run normalize` then rebuilds `data/processed/contracts.json` and `data/processed/contracts.csv` deterministically from the local raw snapshot.
-- Stable IDs, primarily `Tender ID`, let later processing identify records that are new, changed, or already known.
+- If the remote file changed, it downloads the replacement CSV snapshot.
+- The downloaded rows are upserted into `data/raw/{source-id}.canonical.csv` using `merge_key` from `config/sources.json`; for the OGP source this is `Tender ID`.
+- The manifest records `canonical_filename` and `sync_state`, including rows seen, canonical row count, inserted rows, updated rows, unchanged rows, max publication date, and max award date.
+- `npm run normalize` prefers the canonical merged CSV when it exists, then rebuilds `data/processed/contracts.json` and `data/processed/contracts.csv`.
 
-True delta-only downloading is only possible if the source publishes incremental files, date-filtered exports, or an API that can return records changed since a timestamp. The current configured data.gov.ie/OGP source is a single CSV download, so the practical v1 approach is snapshot download plus local diff.
+This catches changed existing tenders as well as new tenders. That matters because an old tender can later gain award value, supplier, bid count, or award date data.
 
-A future delta integration can still be added locally:
-
-- keep the previous manifest and processed output;
-- download the new full CSV only when the remote snapshot changes;
-- normalize to a temporary output;
-- compare by stable `id`;
-- write local change files such as:
-  - `data/processed/delta-added.json`;
-  - `data/processed/delta-updated.json`;
-  - `data/processed/delta-removed.json`;
-- merge the current snapshot into indexes.
-
-This would avoid re-analyzing unchanged rows in later pipeline steps, but it would not avoid downloading the full CSV unless the official source adds an incremental endpoint.
+True network-level delta downloading still requires the source to publish an incremental endpoint, date-filtered export, or API that can return records changed since a timestamp. The current configured data.gov.ie/OGP source is a single CSV asset, so it cannot avoid downloading the full file when the asset changes. If an incremental source is added later, configure `delta.enabled` and `delta.url_template`; the downloader can substitute `{since}`, `{max_publication_date}`, and `{max_award_date}` from the previous `sync_state`, then upsert the returned changed rows into the same canonical CSV.
 
 ## Downloader Behavior
 
@@ -187,6 +177,9 @@ This would avoid re-analyzing unchanged rows in later pipeline steps, but it wou
 - Reads `config/sources.json`.
 - Processes sources where `enabled !== false`.
 - Saves files to `data/raw/{source-id}.{extension}` unless `filename` is configured.
+- Upserts CSV rows into `data/raw/{source-id}.canonical.csv`.
+- Uses `merge_key` from `config/sources.json`; default is `Tender ID`.
+- Supports future delta URL templates with `{since}`, `{max_publication_date}`, and `{max_award_date}` placeholders.
 - Uses conditional request headers from the manifest:
   - `If-None-Match`
   - `If-Modified-Since`
@@ -331,6 +324,7 @@ The dashboard is designed around the questions most likely to matter when explor
 - Buyer Explorer: public bodies by tender count and budget, supplier mix, category mix, and recent tenders.
 - Contract Insights: bid competitiveness, zero-bid and one-bid counts, median bids, weak competition by category, bid reporting by year, frequent awarded suppliers, zero/one-bid drilldowns by category/buyer/awarded supplier, and the percentage of estimated budget won by final awarded value.
 - Low Competition Detail: a focused drilldown for zero/one-bid tenders filtered by category, buyer, or awarded supplier, with KPIs, related buyers/suppliers, and the underlying contract table.
+- SME Opportunity: category scorecard for new entrants, combining tender volume, low-competition rate, estimated budget, average contract size, bid medians, and budget-capture patterns.
 - Award-to-estimate outliers are shown in their own chart and table so unusually low estimates do not distort the main summary.
 - Contract Table: lazy-loads the full normalized dataset for search, filtering, source links, and CSV export.
 - Contract Table also includes a `Tender docs` column. Click `Resolve` to look up the Irish eTenders `resourceId` from TED notice data and open `https://www.etenders.gov.ie/epps/dps/prepareViewCfTDPSWS.do?resourceId=...`. Resolution is asynchronous and does not block the table loading.

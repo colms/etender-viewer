@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseCsvFile, toCsv } from "./adapters/generic-csv.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = process.env.ETENDER_ROOT_DIR
@@ -67,10 +68,12 @@ async function canUseLocalCopy(source, manifest) {
     return false;
   }
 
+  const mergeResult = await ensureCanonicalSource(source, localPath, previous);
   manifest.sources[source.id] = {
     ...previous,
     source_url: source.url,
     local_filename: localFilename,
+    ...mergeResult,
     checked_at: new Date().toISOString(),
     file_size: fileInfo.size,
     status: "using-local-after-download-failure"
@@ -87,6 +90,7 @@ async function downloadSource(source, manifest) {
   const localFilename = source.filename ?? `${source.id}.${extension}`;
   const localPath = path.join(rawDir, localFilename);
   const localExists = await exists(localPath);
+  const downloadUrl = downloadUrlForSource(source, previous);
   const headers = {};
 
   if (!force && localExists && previous?.etag) {
@@ -97,14 +101,16 @@ async function downloadSource(source, manifest) {
     headers["if-modified-since"] = previous.last_modified;
   }
 
-  const response = await fetch(source.url, { headers });
+  const response = await fetch(downloadUrl, { headers });
 
   if (response.status === 304 && previous && localExists) {
     const fileInfo = await stat(localPath);
+    const mergeResult = await ensureCanonicalSource(source, localPath, previous);
     manifest.sources[source.id] = {
       ...previous,
-      source_url: source.url,
+      source_url: downloadUrl,
       local_filename: localFilename,
+      ...mergeResult,
       checked_at: new Date().toISOString(),
       file_size: fileInfo.size,
       status: undefined
@@ -125,10 +131,12 @@ async function downloadSource(source, manifest) {
   const lastModified = response.headers.get("last-modified") ?? undefined;
 
   if (!force && localExists && oldHash === sha256) {
+    const mergeResult = await ensureCanonicalSource(source, localPath, previous);
     manifest.sources[source.id] = {
       ...previous,
-      source_url: source.url,
+      source_url: downloadUrl,
       local_filename: localFilename,
+      ...mergeResult,
       downloaded_at: previous.downloaded_at,
       checked_at: downloadedAt,
       etag,
@@ -142,10 +150,12 @@ async function downloadSource(source, manifest) {
   }
 
   await writeFile(localPath, body);
+  const mergeResult = await mergeSourceRows(source, localPath, previous);
 
   manifest.sources[source.id] = {
-    source_url: source.url,
+    source_url: downloadUrl,
     local_filename: localFilename,
+    ...mergeResult,
     downloaded_at: downloadedAt,
     etag,
     last_modified: lastModified,
@@ -156,6 +166,144 @@ async function downloadSource(source, manifest) {
   const action = oldHash && oldHash !== sha256 ? "changed" : "downloaded";
   const forceLabel = force ? " forced" : "";
   console.log(`[${action}] ${source.id}:${forceLabel} ${localFilename} (${body.length} bytes)`);
+}
+
+async function ensureCanonicalSource(source, localPath, previous) {
+  const canonicalFilename = canonicalSourceFilename(source);
+  const canonicalPath = path.join(rawDir, canonicalFilename);
+  if (await exists(canonicalPath)) {
+    return {
+      canonical_filename: canonicalFilename,
+      sync_state: previous?.sync_state
+    };
+  }
+  return mergeSourceRows(source, localPath, previous);
+}
+
+async function mergeSourceRows(source, deltaPath, previous) {
+  if (source.type !== "csv") {
+    return {};
+  }
+
+  const canonicalFilename = canonicalSourceFilename(source);
+  const canonicalPath = path.join(rawDir, canonicalFilename);
+  const previousRows = await readCsvIfExists(canonicalPath);
+  const incomingRows = await parseCsvFile(deltaPath);
+  const rowsByKey = new Map();
+  const rowHashes = new Map();
+  let inserted = 0;
+  let updated = 0;
+  let unchanged = 0;
+
+  for (const row of previousRows) {
+    const key = rowKey(source, row);
+    rowsByKey.set(key, row);
+    rowHashes.set(key, hashRow(row));
+  }
+
+  for (const row of incomingRows) {
+    const key = rowKey(source, row);
+    const nextHash = hashRow(row);
+    const oldHash = rowHashes.get(key);
+    if (!rowsByKey.has(key)) {
+      inserted += 1;
+    } else if (oldHash !== nextHash) {
+      updated += 1;
+    } else {
+      unchanged += 1;
+    }
+    rowsByKey.set(key, row);
+    rowHashes.set(key, nextHash);
+  }
+
+  const mergedRows = [...rowsByKey.values()];
+  const columns = mergedColumns(previousRows, incomingRows);
+  await writeFile(canonicalPath, toCsv(mergedRows, columns.map((header) => ({
+    header,
+    value: (row) => row[header] ?? ""
+  }))));
+
+  const syncState = {
+    mode: source.delta?.enabled ? "delta-upsert" : "snapshot-upsert",
+    merge_key: source.merge_key ?? "Tender ID",
+    checked_at: new Date().toISOString(),
+    rows_seen: incomingRows.length,
+    canonical_rows: mergedRows.length,
+    inserted,
+    updated,
+    unchanged,
+    max_publication_date: maxDate(mergedRows, "Notice Published Date/Contract Created Date"),
+    max_award_date: maxDate(mergedRows, "Award Published")
+  };
+
+  console.log(`[merged] ${source.id}: ${inserted} inserted, ${updated} updated, ${unchanged} unchanged, ${mergedRows.length} canonical rows`);
+
+  return {
+    canonical_filename: canonicalFilename,
+    sync_state: syncState
+  };
+}
+
+async function readCsvIfExists(filePath) {
+  if (!(await exists(filePath))) {
+    return [];
+  }
+  return parseCsvFile(filePath);
+}
+
+function canonicalSourceFilename(source) {
+  return source.canonical_filename ?? `${source.id}.canonical.csv`;
+}
+
+function rowKey(source, row) {
+  const configuredKeys = Array.isArray(source.merge_key)
+    ? source.merge_key
+    : [source.merge_key ?? "Tender ID"];
+  const values = configuredKeys.map((key) => cleanCell(row[key]));
+  if (values.some(Boolean)) {
+    return values.join("|");
+  }
+  return hashRow(row);
+}
+
+function hashRow(row) {
+  return hashBuffer(Buffer.from(JSON.stringify(stableRow(row))));
+}
+
+function stableRow(row) {
+  return Object.fromEntries(Object.keys(row).sort().map((key) => [key, row[key]]));
+}
+
+function mergedColumns(...rowSets) {
+  const seen = new Set();
+  const columns = [];
+  for (const rows of rowSets) {
+    for (const row of rows) {
+      for (const key of Object.keys(row)) {
+        if (!seen.has(key)) {
+          seen.add(key);
+          columns.push(key);
+        }
+      }
+    }
+  }
+  return columns;
+}
+
+function maxDate(rows, field) {
+  return rows
+    .map((row) => cleanCell(row[field]))
+    .filter((value) => /^\d{2}\/\d{2}\/\d{4}$/.test(value))
+    .map((value) => {
+      const [day, month, year] = value.split("/");
+      return `${year}-${month}-${day}`;
+    })
+    .sort()
+    .at(-1) ?? "";
+}
+
+function cleanCell(value) {
+  return String(value ?? "").trim();
 }
 
 function validateSource(source) {
@@ -172,6 +320,17 @@ function validateSource(source) {
   } catch {
     throw new Error(`invalid source url: ${source.url}`);
   }
+}
+
+function downloadUrlForSource(source, previous) {
+  const template = source.delta?.enabled && previous?.sync_state && source.delta?.url_template
+    ? source.delta.url_template
+    : source.url;
+  const syncState = previous?.sync_state ?? {};
+  return template
+    .replaceAll("{since}", encodeURIComponent(syncState.checked_at ?? ""))
+    .replaceAll("{max_publication_date}", encodeURIComponent(syncState.max_publication_date ?? ""))
+    .replaceAll("{max_award_date}", encodeURIComponent(syncState.max_award_date ?? ""));
 }
 
 function getExtension(source) {

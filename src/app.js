@@ -1,4 +1,4 @@
-import { renderBarList } from "./charts.js";
+import { makeHistogram, renderBarList, renderHistogram } from "./charts.js";
 import { loadBuyers, loadCompanies, loadContracts, loadInitialData, resolveTenderDocumentLinks } from "./data-loader.js";
 import { filterContracts, matchingKeys } from "./filters.js";
 import { renderTable, sourceLink } from "./table.js";
@@ -33,7 +33,7 @@ const state = {
 const tenderDocsCache = new Map();
 
 const elements = {};
-const validTabs = new Set(["overview", "category", "company", "buyer", "contract-insights", "low-competition", "contracts"]);
+const validTabs = new Set(["overview", "category", "company", "buyer", "contract-insights", "low-competition", "sme-opportunity", "contracts"]);
 let restoringRoute = false;
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -96,6 +96,7 @@ function renderInitialDashboard() {
   setStatus("Processed data loaded", `${state.summary.date_range.min} to ${state.summary.date_range.max}`);
   renderOverview();
   renderContractInsights();
+  renderSmeOpportunity();
   populateLowCompetitionValues("category");
   renderLowCompetitionDetail("category", state.contractInsights.low_bid_by_category[0]?.category ?? "");
   populateCategorySelects();
@@ -143,6 +144,8 @@ function renderOverview() {
     state.summary.top_buyers_by_estimated_value.slice(0, 10).map((row) => ({ label: row.buyer, value: row.estimated_value_eur })),
     { formatValue: formatEUR, onClickLabel: (row) => navigateToBuyer(row.label, { preserveReturnScroll: true }) }
   );
+  renderHistogram(elements["overview-supplier-awards-histogram"], state.contractInsights.distributions.supplier_award_counts);
+  renderHistogram(elements["overview-award-value-histogram"], state.contractInsights.distributions.award_values);
 }
 
 function renderContractInsights() {
@@ -238,60 +241,64 @@ function renderContractInsights() {
       onClickLabel: (row) => navigateToContractSearch(row.contract.title, { preserveReturnScroll: true })
     }
   );
+  renderHistogram(elements["bid-count-histogram"], insights.distributions.bid_counts);
+  renderHistogram(elements["supplier-buyers-served-histogram"], insights.distributions.supplier_buyers_served);
+  renderHistogram(elements["buyer-tender-count-histogram"], insights.distributions.buyer_tender_counts);
+  renderHistogram(elements["estimated-value-histogram"], insights.distributions.estimated_values);
 
   renderTable(elements["bid-category-table"], [
     { header: "Category", value: (row) => entityButton(row.category, () => navigateToLowCompetition("category", row.category, { preserveReturnScroll: true })) },
-    { header: "Tenders", value: (row) => formatInteger(row.total_tenders), numeric: true },
-    { header: "Known bids", value: (row) => formatInteger(row.known_bid_count), numeric: true },
-    { header: "Missing bids", value: (row) => formatInteger(row.missing_bid_count), numeric: true },
-    { header: "Zero bids", value: (row) => formatInteger(row.zero_bid_count), numeric: true },
-    { header: "One bid", value: (row) => formatInteger(row.one_bid_count), numeric: true },
-    { header: "Single or zero", value: (row) => formatPercent(row.single_bid_or_less_rate), numeric: true },
-    { header: "Median bids", value: (row) => safeNumber(row.median_bids), numeric: true },
-    { header: "Avg bids", value: (row) => safeNumber(row.average_bids), numeric: true },
-    { header: "Budget won", value: (row) => formatPercent(row.weighted_award_to_estimate_percent), numeric: true }
+    integerColumn("Tenders", (row) => row.total_tenders),
+    integerColumn("Known bids", (row) => row.known_bid_count),
+    integerColumn("Missing bids", (row) => row.missing_bid_count),
+    integerColumn("Zero bids", (row) => row.zero_bid_count),
+    integerColumn("One bid", (row) => row.one_bid_count),
+    percentColumn("Single or zero", (row) => row.single_bid_or_less_rate),
+    numberColumn("Median bids", (row) => row.median_bids),
+    numberColumn("Avg bids", (row) => row.average_bids),
+    percentOptionalColumn("Budget won", (row) => row.weighted_award_to_estimate_percent)
   ], insights.by_category, { limit: 50 });
 
   renderTable(elements["low-bid-category-table"], [
     { header: "Category", value: (row) => entityButton(row.category, () => navigateToCategory(row.category, { preserveReturnScroll: true })) },
-    { header: "Zero bids", value: (row) => formatInteger(row.zero_bid_count), numeric: true },
-    { header: "One bid", value: (row) => formatInteger(row.one_bid_count), numeric: true },
-    { header: "Total", value: (row) => formatInteger(row.low_bid_count), numeric: true },
-    { header: "Awarded value", value: (row) => formatEUR(row.total_awarded_value_eur), numeric: true }
+    integerColumn("Zero bids", (row) => row.zero_bid_count),
+    integerColumn("One bid", (row) => row.one_bid_count),
+    integerColumn("Total", (row) => row.low_bid_count),
+    eurColumn("Awarded value", (row) => row.total_awarded_value_eur)
   ], insights.low_bid_by_category, { limit: 25 });
 
   renderTable(elements["low-bid-buyer-table"], [
     { header: "Buyer", value: (row) => entityButton(row.buyer, () => navigateToLowCompetition("buyer", row.buyer, { preserveReturnScroll: true })) },
-    { header: "Zero bids", value: (row) => formatInteger(row.zero_bid_count), numeric: true },
-    { header: "One bid", value: (row) => formatInteger(row.one_bid_count), numeric: true },
-    { header: "Total", value: (row) => formatInteger(row.low_bid_count), numeric: true },
-    { header: "Awarded value", value: (row) => formatEUR(row.total_awarded_value_eur), numeric: true }
+    integerColumn("Zero bids", (row) => row.zero_bid_count),
+    integerColumn("One bid", (row) => row.one_bid_count),
+    integerColumn("Total", (row) => row.low_bid_count),
+    eurColumn("Awarded value", (row) => row.total_awarded_value_eur)
   ], insights.low_bid_by_buyer, { limit: 25 });
 
   renderTable(elements["low-bid-supplier-table"], [
     { header: "Awarded supplier", value: (row) => row.supplier === "Unknown" ? entityButton("Unknown", () => navigateToLowCompetition("supplier", "Unknown", { preserveReturnScroll: true })) : entityButton(row.supplier, () => navigateToLowCompetition("supplier", row.supplier, { preserveReturnScroll: true })) },
-    { header: "Zero bids", value: (row) => formatInteger(row.zero_bid_count), numeric: true },
-    { header: "One bid", value: (row) => formatInteger(row.one_bid_count), numeric: true },
-    { header: "Total", value: (row) => formatInteger(row.low_bid_count), numeric: true },
-    { header: "Awarded value", value: (row) => formatEUR(row.allocated_awarded_value_eur), numeric: true }
+    integerColumn("Zero bids", (row) => row.zero_bid_count),
+    integerColumn("One bid", (row) => row.one_bid_count),
+    integerColumn("Total", (row) => row.low_bid_count),
+    eurColumn("Awarded value", (row) => row.allocated_awarded_value_eur)
   ], insights.low_bid_by_supplier, { limit: 25 });
 
   renderTable(elements["frequent-awarded-suppliers-table"], [
     { header: "Supplier", value: (row) => entityButton(row.supplier, () => navigateToCompany(row.supplier, { preserveReturnScroll: true })) },
-    { header: "Awards", value: (row) => formatInteger(row.award_count), numeric: true },
-    { header: "Awarded value", value: (row) => formatEUR(row.allocated_awarded_value_eur), numeric: true },
-    { header: "Estimated budget", value: (row) => formatEUR(row.allocated_estimated_value_eur), numeric: true },
-    { header: "Budget won", value: (row) => formatPercent(row.weighted_award_to_estimate_percent), numeric: true },
-    { header: "Comparable awards", value: (row) => formatInteger(row.budget_capture_count), numeric: true }
+    integerColumn("Awards", (row) => row.award_count),
+    eurColumn("Awarded value", (row) => row.allocated_awarded_value_eur),
+    eurColumn("Estimated budget", (row) => row.allocated_estimated_value_eur),
+    percentOptionalColumn("Budget won", (row) => row.weighted_award_to_estimate_percent),
+    integerColumn("Comparable awards", (row) => row.budget_capture_count)
   ], insights.frequent_awarded_suppliers, { limit: 50 });
 
   renderTable(elements["low-bid-contract-table"], [
     { header: "Title", value: (row) => entityButton(row.title, () => navigateToContractSearch(row.title, { preserveReturnScroll: true })) },
-    { header: "Bids", value: (row) => formatInteger(row.no_of_bids_received), numeric: true },
+    integerColumn("Bids", (row) => row.no_of_bids_received),
     { header: "Buyer", value: (row) => row.buyer_name ? entityButton(row.buyer_name, () => navigateToBuyer(row.buyer_name, { preserveReturnScroll: true })) : "Unknown" },
     { header: "Supplier", value: (row) => supplierButtons(row, { lowCompetition: true }) },
     { header: "Category", value: (row) => entityButton(row.category, () => navigateToCategory(row.category, { preserveReturnScroll: true })) },
-    { header: "Awarded", value: (row) => formatEUR(row.awarded_value_eur), numeric: true }
+    eurColumn("Awarded", (row) => row.awarded_value_eur)
   ], insights.low_bid_contracts, { limit: 100 });
 
   renderTable(elements["award-estimate-outlier-table"], [
@@ -299,10 +306,60 @@ function renderContractInsights() {
     { header: "Buyer", value: (row) => row.buyer_name ? entityButton(row.buyer_name, () => navigateToBuyer(row.buyer_name, { preserveReturnScroll: true })) : "Unknown" },
     { header: "Supplier", value: (row) => supplierButtons(row) },
     { header: "Category", value: (row) => row.category },
-    { header: "Estimated", value: (row) => formatEUR(row.estimated_value_eur), numeric: true },
-    { header: "Awarded", value: (row) => formatEUR(row.awarded_value_eur), numeric: true },
-    { header: "% budget won", value: (row) => formatPercentOrUnknown(row.award_to_estimate_percent), numeric: true }
+    eurColumn("Estimated", (row) => row.estimated_value_eur),
+    eurColumn("Awarded", (row) => row.awarded_value_eur),
+    percentOptionalColumn("% budget won", (row) => row.award_to_estimate_percent)
   ], insights.award_to_estimate_outliers, { limit: 50 });
+}
+
+function renderSmeOpportunity() {
+  const opportunities = state.contractInsights.sme_opportunities ?? [];
+  const top = opportunities[0];
+  const topLowCompetition = [...opportunities].sort((a, b) => b.single_bid_or_less_rate - a.single_bid_or_less_rate)[0];
+  const topVolume = [...opportunities].sort((a, b) => b.total_tenders - a.total_tenders)[0];
+
+  renderKpis(elements["sme-opportunity-kpis"], [
+    ["Best category", top?.category ?? "Unknown"],
+    ["Best score", top ? safeNumber(top.opportunity_score) : "Unknown"],
+    ["Most low-competition", topLowCompetition ? `${topLowCompetition.category} (${formatPercent(topLowCompetition.single_bid_or_less_rate)})` : "Unknown"],
+    ["Largest volume", topVolume ? `${topVolume.category} (${formatInteger(topVolume.total_tenders)})` : "Unknown"]
+  ]);
+
+  renderBarList(
+    elements["sme-opportunity-chart"],
+    opportunities.slice(0, 10).map((row) => ({ label: row.category, value: row.opportunity_score })),
+    {
+      formatValue: (value) => safeNumber(value),
+      onClickLabel: (row) => navigateToLowCompetition("category", row.label, { preserveReturnScroll: true })
+    }
+  );
+
+  renderBarList(
+    elements["sme-low-competition-chart"],
+    [...opportunities]
+      .sort((a, b) => b.single_bid_or_less_rate - a.single_bid_or_less_rate)
+      .slice(0, 10)
+      .map((row) => ({ label: row.category, value: row.single_bid_or_less_rate })),
+    {
+      formatValue: (value) => formatPercent(value),
+      onClickLabel: (row) => navigateToLowCompetition("category", row.label, { preserveReturnScroll: true })
+    }
+  );
+  renderHistogram(elements["sme-supplier-awards-histogram"], state.contractInsights.distributions.supplier_award_counts);
+  renderHistogram(elements["sme-award-value-histogram"], state.contractInsights.distributions.award_values);
+  renderHistogram(elements["sme-buyers-served-histogram"], state.contractInsights.distributions.supplier_buyers_served);
+  renderHistogram(elements["sme-bid-count-histogram"], state.contractInsights.distributions.bid_counts);
+
+  renderTable(elements["sme-opportunity-table"], [
+    { header: "Category", value: (row) => entityButton(row.category, () => navigateToLowCompetition("category", row.category, { preserveReturnScroll: true })), sortValue: (row) => row.category },
+    numberColumn("Score", (row) => row.opportunity_score),
+    integerColumn("Tenders", (row) => row.total_tenders),
+    percentColumn("Single/zero bid", (row) => row.single_bid_or_less_rate),
+    numberColumn("Median bids", (row) => row.median_bids),
+    eurColumn("Avg estimated value", (row) => row.average_estimated_value_eur),
+    eurColumn("Estimated budget", (row) => row.total_estimated_value_eur),
+    percentOptionalColumn("Budget won", (row) => row.weighted_award_to_estimate_percent)
+  ], opportunities, { limit: 50 });
 }
 
 function populateLowCompetitionValues(dimension) {
@@ -352,6 +409,14 @@ function renderLowCompetitionDetail(dimension, value) {
       formatValue: formatEUR,
       onClickLabel: (row) => navigateToLowCompetition("supplier", row.label, { preserveReturnScroll: true })
     }
+  );
+  renderHistogram(
+    elements["low-competition-award-value-histogram"],
+    makeHistogram(contracts.map((contract) => contract.awarded_value_eur), valueBins())
+  );
+  renderHistogram(
+    elements["low-competition-estimated-value-histogram"],
+    makeHistogram(contracts.map((contract) => contract.estimated_value_eur), valueBins())
   );
 
   renderTable(elements["low-competition-contract-table"], [
@@ -531,14 +596,22 @@ function renderCategory(category) {
     data.top_suppliers_by_value.map((row) => ({ label: row.supplier, value: row.allocated_awarded_value_eur })),
     { formatValue: formatEUR, onClickLabel: (row) => navigateToCompany(row.label, { preserveReturnScroll: true }) }
   );
+  renderHistogram(
+    elements["category-supplier-awards-histogram"],
+    makeHistogram(data.suppliers.map((supplier) => supplier.award_count), countBins())
+  );
+  renderHistogram(
+    elements["category-buyers-served-histogram"],
+    makeHistogram(data.suppliers.map((supplier) => supplier.buyers_served), buyerServedBins())
+  );
   renderTable(elements["category-supplier-table"], [
     { header: "Supplier", value: (row) => entityButton(row.supplier, () => navigateToCompany(row.supplier, { preserveReturnScroll: true })) },
-    { header: "Awards", value: (row) => formatInteger(row.award_count), numeric: true },
-    { header: "% awards", value: (row) => formatPercent(row.percent_of_category_contracts), numeric: true },
-    { header: "Awarded value", value: (row) => formatEUR(row.allocated_awarded_value_eur), numeric: true },
-    { header: "% value", value: (row) => formatPercent(row.percent_of_category_value), numeric: true },
-    { header: "Avg award", value: (row) => formatEUR(row.average_awarded_value), numeric: true },
-    { header: "Buyers served", value: (row) => formatInteger(row.buyers_served), numeric: true }
+    integerColumn("Awards", (row) => row.award_count),
+    percentColumn("% awards", (row) => row.percent_of_category_contracts),
+    eurColumn("Awarded value", (row) => row.allocated_awarded_value_eur),
+    percentColumn("% value", (row) => row.percent_of_category_value),
+    eurColumn("Avg award", (row) => row.average_awarded_value),
+    integerColumn("Buyers served", (row) => row.buyers_served)
   ], data.suppliers, { limit: 50 });
 }
 
@@ -582,6 +655,14 @@ function renderCompany(companyName) {
     formatValue: formatInteger,
     onClickLabel: (row) => navigateToBuyer(row.label, { preserveReturnScroll: true })
   });
+  renderHistogram(
+    elements["company-award-value-histogram"],
+    makeHistogram(data.contracts.map((contract) => contract.allocated_awarded_value_eur ?? contract.awarded_value_eur), valueBins())
+  );
+  renderHistogram(
+    elements["company-bid-count-histogram"],
+    makeHistogram(data.contracts.map((contract) => contract.no_of_bids_received), bidBins())
+  );
   renderContractSummaryTable(elements["company-contracts-table"], data.contracts, 50);
 }
 
@@ -626,6 +707,14 @@ function renderBuyer(buyerName) {
     elements["buyer-supplier-chart"],
     data.top_suppliers.map((row) => ({ label: row.supplier, value: row.allocated_awarded_value_eur })),
     { formatValue: formatEUR, onClickLabel: (row) => navigateToCompany(row.label, { preserveReturnScroll: true }) }
+  );
+  renderHistogram(
+    elements["buyer-tender-value-histogram"],
+    makeHistogram(data.contracts.map((contract) => contract.estimated_value_eur ?? contract.awarded_value_eur), valueBins())
+  );
+  renderHistogram(
+    elements["buyer-supplier-awards-histogram"],
+    makeHistogram(data.suppliers.map((supplier) => supplier.award_count), countBins())
   );
   renderContractSummaryTable(elements["buyer-contracts-table"], data.contracts, 50);
 }
@@ -672,9 +761,10 @@ function renderContractsTable() {
     { header: "Supplier", value: (row) => supplierButtons(row), sortValue: (row) => row.supplier_normalized || row.supplier_name },
     textColumn("Category", (row) => row.category),
     dateColumn("Published", (row) => row.publication_date),
+    eurColumn("Estimated", (row) => row.estimated_value_eur),
+    eurColumn("Awarded", (row) => row.awarded_value_eur),
     eurColumn("Value", (row) => row.contract_value_eur),
     percentOptionalColumn("% budget won", (row) => row.award_to_estimate_percent),
-    textColumn("CPV", (row) => row.main_cpv || "Unknown"),
     { header: "Tender docs", value: (row) => tenderDocsCell(row), sortValue: (row) => tenderDocsCache.get(row.id)?.status || "" },
     { header: "Source", value: (row) => sourceLink(row.notice_url), sortValue: (row) => row.notice_url }
   ], filtered, { limit: 100 });
@@ -687,6 +777,7 @@ function renderContractSummaryTable(container, rows, limit) {
     { header: "Supplier", value: (row) => supplierButtons(row), sortValue: (row) => row.supplier_normalized || row.supplier_name || row.supplier_display_name },
     textColumn("Category", (row) => row.category),
     dateColumn("Date", (row) => row.award_date || row.publication_date),
+    eurColumn("Estimated", (row) => row.estimated_value_eur),
     eurColumn("Awarded", (row) => row.allocated_awarded_value_eur ?? row.awarded_value_eur),
     percentOptionalColumn("% budget won", (row) => row.award_to_estimate_percent)
   ], rows ?? [], { limit });
@@ -1009,7 +1100,7 @@ function supplierButtons(row, options = {}) {
 
 function exportFilteredContracts() {
   const rows = [
-    ["id", "title", "buyer", "supplier", "category", "publication_date", "award_date", "value_eur", "cpv", "notice_url"],
+    ["id", "title", "buyer", "supplier", "category", "publication_date", "award_date", "value_eur", "notice_url"],
     ...state.filteredContracts.map((contract) => [
       contract.id,
       contract.title,
@@ -1019,7 +1110,6 @@ function exportFilteredContracts() {
       contract.publication_date,
       contract.award_date,
       contract.contract_value_eur ?? "",
-      contract.main_cpv,
       contract.notice_url
     ])
   ];
@@ -1058,6 +1148,59 @@ function objectRows(object) {
     .map(([label, value]) => ({ label, value }))
     .sort((a, b) => Number(b.value) - Number(a.value) || a.label.localeCompare(b.label))
     .slice(0, 15);
+}
+
+function countBins() {
+  return [
+    { label: "1", min: 1, max: 1 },
+    { label: "2", min: 2, max: 2 },
+    { label: "3-5", min: 3, max: 5 },
+    { label: "6-10", min: 6, max: 10 },
+    { label: "11-20", min: 11, max: 20 },
+    { label: "21-50", min: 21, max: 50 },
+    { label: "51-100", min: 51, max: 100 },
+    { label: "101+", min: 101, max: Number.POSITIVE_INFINITY }
+  ];
+}
+
+function buyerServedBins() {
+  return [
+    { label: "1", min: 1, max: 1 },
+    { label: "2", min: 2, max: 2 },
+    { label: "3-5", min: 3, max: 5 },
+    { label: "6-10", min: 6, max: 10 },
+    { label: "11-25", min: 11, max: 25 },
+    { label: "26-50", min: 26, max: 50 },
+    { label: "51+", min: 51, max: Number.POSITIVE_INFINITY }
+  ];
+}
+
+function bidBins() {
+  return [
+    { label: "0", min: 0, max: 0 },
+    { label: "1", min: 1, max: 1 },
+    { label: "2", min: 2, max: 2 },
+    { label: "3", min: 3, max: 3 },
+    { label: "4", min: 4, max: 4 },
+    { label: "5", min: 5, max: 5 },
+    { label: "6-10", min: 6, max: 10 },
+    { label: "11-20", min: 11, max: 20 },
+    { label: "21+", min: 21, max: Number.POSITIVE_INFINITY }
+  ];
+}
+
+function valueBins() {
+  return [
+    { label: "< EUR10k", min: 0, max: 9999.99 },
+    { label: "EUR10k-25k", min: 10000, max: 24999.99 },
+    { label: "EUR25k-50k", min: 25000, max: 49999.99 },
+    { label: "EUR50k-100k", min: 50000, max: 99999.99 },
+    { label: "EUR100k-250k", min: 100000, max: 249999.99 },
+    { label: "EUR250k-500k", min: 250000, max: 499999.99 },
+    { label: "EUR500k-1m", min: 500000, max: 999999.99 },
+    { label: "EUR1m-5m", min: 1000000, max: 4999999.99 },
+    { label: "EUR5m+", min: 5000000, max: Number.POSITIVE_INFINITY }
+  ];
 }
 
 function safeNumber(value) {

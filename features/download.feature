@@ -14,6 +14,13 @@ Feature: Download source data
     And I run the downloader again
     Then the second download should be skipped as unchanged
 
+  Scenario: Downloading changed data upserts the canonical raw dataset
+    Given a temporary project with a configured CSV source
+    When I run the downloader
+    And the configured source has one changed tender and one new tender
+    And I run the downloader again
+    Then the canonical raw CSV should contain the changed and new tenders
+
   Scenario: Download failure can use an existing local file
     Given a temporary project with a configured CSV source
     When I run the downloader
