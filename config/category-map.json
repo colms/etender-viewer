@@ -1,0 +1,62 @@
+[
+  {
+    "category": "Construction",
+    "cpv_prefixes": ["45"],
+    "keywords": ["building", "construction", "works", "refurbishment", "fit out", "civil engineering"]
+  },
+  {
+    "category": "Catering",
+    "cpv_prefixes": ["1589", "555"],
+    "keywords": ["catering", "meal", "food service", "school meals", "hot meals"]
+  },
+  {
+    "category": "ICT / Software",
+    "cpv_prefixes": ["48", "72"],
+    "keywords": ["software", "ict", "it services", "cloud", "network", "cyber", "digital"]
+  },
+  {
+    "category": "Professional Services",
+    "cpv_prefixes": ["79", "71", "73"],
+    "keywords": ["consultancy", "consultant", "advisory", "audit", "legal", "analysis", "professional services"]
+  },
+  {
+    "category": "Facilities Management",
+    "cpv_prefixes": ["50", "51", "55", "70"],
+    "keywords": ["facilities", "maintenance", "property management", "caretaking"]
+  },
+  {
+    "category": "Transport",
+    "cpv_prefixes": ["34", "60", "63"],
+    "keywords": ["transport", "vehicle", "fleet", "bus", "road transport", "logistics"]
+  },
+  {
+    "category": "Health / Medical",
+    "cpv_prefixes": ["33", "85"],
+    "keywords": ["medical", "health", "hospital", "clinical", "healthcare", "pharmaceutical"]
+  },
+  {
+    "category": "Education / Training",
+    "cpv_prefixes": ["80"],
+    "keywords": ["education", "training", "school", "learning", "tuition"]
+  },
+  {
+    "category": "Energy / Utilities",
+    "cpv_prefixes": ["09", "65", "66"],
+    "keywords": ["energy", "electricity", "gas", "utility", "utilities", "renewable"]
+  },
+  {
+    "category": "Security",
+    "cpv_prefixes": ["35", "75", "797"],
+    "keywords": ["security", "guarding", "surveillance", "cctv", "fire safety"]
+  },
+  {
+    "category": "Cleaning",
+    "cpv_prefixes": ["909"],
+    "keywords": ["cleaning", "cleaner", "janitorial", "sanitisation", "sanitation"]
+  },
+  {
+    "category": "Other",
+    "cpv_prefixes": [],
+    "keywords": []
+  }
+]

@@ -1,0 +1,350 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { After, Given, Then, When } from "@cucumber/cucumber";
+
+const repoRoot = path.resolve(".");
+
+const sampleCsv = [
+  "Tender ID,Parent Agreement ID,Contracting Authority,Name of Client Contracting Authority,Agreement Owner,Tender/Contract Name,Notice Published Date/Contract Created Date,Directive,Competition Type,Main Cpv Code,Main Cpv Code Description,Additional CPV Codes on CFT,Spend Category,Contract Type,Threshold Level,Procedure,Tender Submission Deadline,Evaluation Type,Notice Estimated Value (€),Contract Duration (Months),Cancelled Date,Award Published,Awarded Value (€),No of Bids Received,No of SMEs Bids Received,Awarded Suppliers,No of Awarded SMEs,TED Notice Link,TED CAN Link,Platform",
+  "1001,NULL,Donegal County Council,NULL,NULL,Network software services,02/01/2025,Classic,Bespoke,72212200,Networking software,72212200;72710000,\"Information and Communication Technology, and Office Equipment\",Services,National,Open Procedure,14/02/2025,MEAT,75000,36,NULL,20/03/2025,70000,4,2,Acme Software Ltd,1,https://example.test/notice/1001,https://example.test/award/1001,ED Platform",
+  "1002,NULL,Cork City Council,NULL,NULL,Road resurfacing works,03/01/2025,Classic,Bespoke,45233220,Road-surface work,45233220,Minor Building Works and Civils,Works,National,Open Procedure,15/02/2025,MEAT,1200000,12,NULL,NULL,NULL,5,3,NULL,NULL,https://example.test/notice/1002,NULL,ED Platform",
+  "1003,NULL,Health Service Executive,NULL,NULL,Hospital cleaning services,04/01/2025,Classic,Bespoke,90911200,Building-cleaning services,90911200,Cleaning and Sanitation Services,Services,National,Open Procedure,16/02/2025,MEAT,250000,24,10/01/2025,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,ED Platform"
+].join("\n");
+
+Given("a temporary project with a configured CSV source", async function () {
+  await setupTemporaryProject(this, { sourceUnavailable: false, writeRawFile: false });
+});
+
+Given("a temporary project with an unavailable CSV source", async function () {
+  await setupTemporaryProject(this, { sourceUnavailable: true, writeRawFile: false });
+});
+
+Given("a temporary project with downloaded sample eTenders CSV data", async function () {
+  await setupTemporaryProject(this, { sourceUnavailable: false, writeRawFile: true });
+});
+
+When("I run the downloader", async function () {
+  this.lastRun = await runNodeScript("scripts/download.js", this.tempRoot);
+  this.runs ??= [];
+  this.runs.push(this.lastRun);
+});
+
+When("I run the downloader again", async function () {
+  this.lastRun = await runNodeScript("scripts/download.js", this.tempRoot);
+  this.runs ??= [];
+  this.runs.push(this.lastRun);
+});
+
+When("the configured source becomes unavailable", async function () {
+  await stopServer(this);
+});
+
+When("I run the normalizer", async function () {
+  this.lastRun = await runNodeScript("scripts/normalize.js", this.tempRoot);
+});
+
+When("I run the index builder", async function () {
+  this.lastRun = await runNodeScript("scripts/build-index.js", this.tempRoot);
+});
+
+Then("the download should succeed", function () {
+  assert.equal(this.lastRun.code, 0, this.lastRun.combined);
+});
+
+Then("the download should fail", function () {
+  assert.notEqual(this.lastRun.code, 0, this.lastRun.combined);
+});
+
+Then("the raw CSV file should exist", async function () {
+  const contents = await readFile(path.join(this.tempRoot, "data", "raw", "sample-etenders.csv"), "utf8");
+  assert.match(contents, /Tender ID,Parent Agreement ID/);
+});
+
+Then("the manifest should record the source metadata", async function () {
+  const manifest = await readJson(path.join(this.tempRoot, "data", "cache", "download-manifest.json"));
+  const source = manifest.sources["sample-etenders"];
+  assert.equal(source.local_filename, "sample-etenders.csv");
+  assert.equal(source.file_size, Buffer.byteLength(sampleCsv));
+  assert.equal(source.etag, '"sample-etag"');
+  assert.match(source.sha256, /^[a-f0-9]{64}$/);
+});
+
+Then("the second download should be skipped as unchanged", function () {
+  const secondRun = this.runs.at(-1);
+  assert.equal(secondRun.code, 0, secondRun.combined);
+  assert.match(secondRun.combined, /\[skipped\] sample-etenders: remote reports unchanged/);
+});
+
+Then("the download should succeed using the local raw file", function () {
+  assert.equal(this.lastRun.code, 0, this.lastRun.combined);
+  assert.match(this.lastRun.combined, /\[offline\] sample-etenders:/);
+});
+
+Then("the failure should mention the configured source", function () {
+  assert.match(this.lastRun.combined, /\[failed\] sample-etenders:/);
+});
+
+Then("normalization should succeed", function () {
+  assert.equal(this.lastRun.code, 0, this.lastRun.combined);
+  assert.match(this.lastRun.combined, /Normalized 3 tenders\./);
+});
+
+Then("the index build should succeed", function () {
+  assert.equal(this.lastRun.code, 0, this.lastRun.combined);
+  assert.match(this.lastRun.combined, /Built indexes for 3 tenders\./);
+});
+
+Then("the processed JSON should contain {int} tenders", async function (count) {
+  const contracts = await readJson(path.join(this.tempRoot, "data", "processed", "contracts.json"));
+  assert.equal(contracts.length, count);
+});
+
+Then("the awarded tender should include supplier, award value, estimated value, and sector fields", async function () {
+  const contracts = await readJson(path.join(this.tempRoot, "data", "processed", "contracts.json"));
+  const awarded = contracts.find((contract) => contract.id === "sample-etenders:1001");
+  assert.ok(awarded);
+  assert.equal(awarded.has_award, true);
+  assert.equal(awarded.award_date, "2025-03-20");
+  assert.equal(awarded.awarded_value_eur, 70000);
+  assert.equal(awarded.estimated_value_eur, 75000);
+  assert.equal(awarded.contract_value_eur, 70000);
+  assert.equal(awarded.value_confidence, "exact");
+  assert.deepEqual(awarded.supplier_names, ["Acme Software Ltd"]);
+  assert.deepEqual(awarded.supplier_normalized_names, ["Acme Software"]);
+  assert.equal(awarded.category, "ICT / Software");
+  assert.equal(awarded.spend_category, "Information and Communication Technology, and Office Equipment");
+  assert.equal(awarded.no_of_bids_received, 4);
+});
+
+Then("the published tender should include estimated budget fields without inventing an award", async function () {
+  const contracts = await readJson(path.join(this.tempRoot, "data", "processed", "contracts.json"));
+  const published = contracts.find((contract) => contract.id === "sample-etenders:1002");
+  assert.ok(published);
+  assert.equal(published.has_award, false);
+  assert.equal(published.tender_status, "published");
+  assert.equal(published.estimated_value_eur, 1200000);
+  assert.equal(published.awarded_value_eur, null);
+  assert.equal(published.contract_value_eur, 1200000);
+  assert.equal(published.value_confidence, "estimated");
+  assert.equal(published.supplier_name, "");
+  assert.equal(published.category, "Construction");
+});
+
+Then("the processed CSV should be written", async function () {
+  const contents = await readFile(path.join(this.tempRoot, "data", "processed", "contracts.csv"), "utf8");
+  assert.match(contents, /id,tender_status,has_award,title,buyer_name/);
+  assert.match(contents, /sample-etenders:1001/);
+});
+
+Then("the summary index should include tender and award totals", async function () {
+  const summary = await readJson(path.join(this.tempRoot, "data", "processed", "summary.json"));
+  assert.equal(summary.total_tenders, 3);
+  assert.equal(summary.total_contracts, 1);
+  assert.equal(summary.total_estimated_value_eur, 1525000);
+  assert.equal(summary.total_awarded_value_eur, 70000);
+  assert.equal(summary.unique_suppliers, 1);
+  assert.equal(summary.unique_buyers, 3);
+  assert.deepEqual(summary.date_range, { min: "2025-01-02", max: "2025-01-04" });
+  assert.deepEqual(summary.award_date_range, { min: "2025-03-20", max: "2025-03-20" });
+  assert.equal(summary.tenders_by_category["ICT / Software"], 1);
+  assert.equal(summary.tenders_by_category.Construction, 1);
+  assert.equal(summary.tenders_by_category.Cleaning, 1);
+  assert.equal(summary.awards_by_category["ICT / Software"], 1);
+  assert.equal(summary.value_allocation_method, "split-evenly");
+});
+
+Then("the category index should include tender budget and supplier award share", async function () {
+  const byCategory = await readJson(path.join(this.tempRoot, "data", "processed", "by-category.json"));
+  const ict = byCategory["ICT / Software"];
+  assert.equal(ict.total_tenders, 1);
+  assert.equal(ict.total_contracts, 1);
+  assert.equal(ict.total_estimated_value_eur, 75000);
+  assert.equal(ict.total_awarded_value_eur, 70000);
+  assert.equal(ict.top_suppliers_by_count[0].supplier, "Acme Software");
+  assert.equal(ict.top_suppliers_by_count[0].award_count, 1);
+  assert.equal(ict.top_suppliers_by_count[0].percent_of_category_contracts, 100);
+  assert.equal(ict.top_suppliers_by_count[0].percent_of_category_value, 100);
+  assert.equal(ict.top_buyers_by_tender_count[0].buyer, "Donegal County Council");
+});
+
+Then("the company index should allocate supplier award value", async function () {
+  const byCompany = await readJson(path.join(this.tempRoot, "data", "processed", "by-company.json"));
+  const company = byCompany["Acme Software"];
+  assert.ok(company);
+  assert.equal(company.display_name, "Acme Software Ltd");
+  assert.equal(company.award_count, 1);
+  assert.equal(company.allocated_awarded_value_eur, 70000);
+  assert.equal(company.buyers_served, 1);
+  assert.equal(company.buyers["Donegal County Council"], 1);
+  assert.equal(company.categories["ICT / Software"], 1);
+  assert.equal(company.contracts[0].allocated_awarded_value_eur, 70000);
+});
+
+Then("the buyer index should include tender and supplier breakdowns", async function () {
+  const byBuyer = await readJson(path.join(this.tempRoot, "data", "processed", "by-buyer.json"));
+  const donegal = byBuyer["Donegal County Council"];
+  assert.ok(donegal);
+  assert.equal(donegal.tender_count, 1);
+  assert.equal(donegal.award_count, 1);
+  assert.equal(donegal.estimated_value_eur, 75000);
+  assert.equal(donegal.awarded_value_eur, 70000);
+  assert.equal(donegal.top_suppliers[0].supplier, "Acme Software");
+  assert.equal(donegal.top_suppliers[0].allocated_awarded_value_eur, 70000);
+
+  const cork = byBuyer["Cork City Council"];
+  assert.equal(cork.tender_count, 1);
+  assert.equal(cork.award_count, 0);
+  assert.equal(cork.estimated_value_eur, 1200000);
+  assert.deepEqual(cork.top_suppliers, []);
+});
+
+After(async function () {
+  await stopServer(this);
+  if (this.tempRoot) {
+    await rm(this.tempRoot, { recursive: true, force: true });
+  }
+});
+
+async function setupTemporaryProject(world, { sourceUnavailable, writeRawFile }) {
+  world.tempRoot = await mkdtemp(path.join(tmpdir(), "etender-viewer-"));
+  await mkdir(path.join(world.tempRoot, "config"), { recursive: true });
+  await mkdir(path.join(world.tempRoot, "data", "raw"), { recursive: true });
+  await mkdir(path.join(world.tempRoot, "data", "cache"), { recursive: true });
+  await mkdir(path.join(world.tempRoot, "data", "processed"), { recursive: true });
+
+  const sourceUrl = sourceUnavailable
+    ? "http://127.0.0.1:1/sample.csv"
+    : await startServer(world);
+
+  await writeJson(path.join(world.tempRoot, "config", "sources.json"), [
+    {
+      id: "sample-etenders",
+      name: "Sample eTenders",
+      type: "csv",
+      url: sourceUrl,
+      adapter: "ogp-etenders-contract-notices",
+      enabled: true
+    }
+  ]);
+  await writeJson(path.join(world.tempRoot, "config", "category-map.json"), categoryMapFixture());
+  await writeJson(path.join(world.tempRoot, "config", "supplier-aliases.json"), {});
+
+  if (writeRawFile) {
+    await writeFile(path.join(world.tempRoot, "data", "raw", "sample-etenders.csv"), sampleCsv);
+    await writeJson(path.join(world.tempRoot, "data", "cache", "download-manifest.json"), {
+      sources: {
+        "sample-etenders": {
+          source_url: sourceUrl,
+          local_filename: "sample-etenders.csv",
+          sha256: "fixture",
+          file_size: Buffer.byteLength(sampleCsv)
+        }
+      }
+    });
+  }
+}
+
+function startServer(world) {
+  return new Promise((resolve) => {
+    world.requestCount = 0;
+    world.server = createServer((request, response) => {
+      world.requestCount += 1;
+      if (request.headers["if-none-match"] === '"sample-etag"') {
+        response.writeHead(304, {
+          ETag: '"sample-etag"',
+          "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT"
+        });
+        response.end();
+        return;
+      }
+
+      response.writeHead(200, {
+        "Content-Type": "text/csv; charset=utf-8",
+        ETag: '"sample-etag"',
+        "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT"
+      });
+      response.end(sampleCsv);
+    });
+
+    world.server.listen(0, "127.0.0.1", () => {
+      const address = world.server.address();
+      resolve(`http://127.0.0.1:${address.port}/sample.csv`);
+    });
+  });
+}
+
+async function stopServer(world) {
+  if (!world.server) {
+    return;
+  }
+
+  await new Promise((resolve) => world.server.close(resolve));
+  world.server = null;
+}
+
+function runNodeScript(scriptPath, rootDir) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [scriptPath], {
+      cwd: repoRoot,
+      env: {
+        ...process.env,
+        ETENDER_ROOT_DIR: rootDir
+      },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("close", (code) => {
+      resolve({
+        code,
+        stdout,
+        stderr,
+        combined: `${stdout}${stderr}`
+      });
+    });
+  });
+}
+
+async function readJson(filePath) {
+  return JSON.parse(await readFile(filePath, "utf8"));
+}
+
+async function writeJson(filePath, value) {
+  await writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+function categoryMapFixture() {
+  return [
+    {
+      category: "Construction",
+      cpv_prefixes: ["45"],
+      keywords: ["construction", "works"]
+    },
+    {
+      category: "ICT / Software",
+      cpv_prefixes: ["48", "72"],
+      keywords: ["software", "network"]
+    },
+    {
+      category: "Cleaning",
+      cpv_prefixes: ["909"],
+      keywords: ["cleaning"]
+    },
+    {
+      category: "Other",
+      cpv_prefixes: [],
+      keywords: []
+    }
+  ];
+}

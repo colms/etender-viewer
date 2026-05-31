@@ -1,0 +1,17 @@
+node_modules/
+
+# Downloaded data is reproducible from config/sources.json.
+data/raw/*
+!data/raw/.gitkeep
+data/cache/*
+!data/cache/.gitkeep
+data/processed/contracts.json
+data/processed/contracts.csv
+data/processed/summary.json
+data/processed/by-category.json
+data/processed/by-company.json
+data/processed/by-buyer.json
+
+# Local OS/editor noise.
+.DS_Store
+Thumbs.db

@@ -1,0 +1,12 @@
+[
+  {
+    "id": "ogp-etenders-contract-notices",
+    "name": "Contract Notices Published on eTenders",
+    "type": "csv",
+    "url": "https://assets.gov.ie/static/documents/7ba65f1b/Public_Procurement_Opendata_Dataset.csv",
+    "source_page": "https://data.gov.ie/en_GB/dataset/contract-notices-published-on-etenders",
+    "publisher": "Office of Government Procurement",
+    "adapter": "ogp-etenders-contract-notices",
+    "enabled": true
+  }
+]

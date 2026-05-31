@@ -1,0 +1,20 @@
+{
+  "name": "etender-viewer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "download": "node scripts/download.js",
+    "normalize": "node scripts/normalize.js",
+    "build": "node scripts/build-index.js",
+    "prepare": "npm run download && npm run normalize && npm run build",
+    "serve": "node scripts/serve.js",
+    "test": "cucumber-js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@cucumber/cucumber": "^12.9.0"
+  }
+}

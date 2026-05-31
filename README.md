@@ -1,0 +1,311 @@
+# eTender Viewer
+
+Local-first dashboard and data pipeline for exploring Irish public procurement tender and award data.
+
+This project is intentionally plain JavaScript: Node.js scripts for data processing, and static HTML/CSS/JS for the dashboard. There is no database and no frontend framework in v1.
+
+## Current State
+
+Implemented:
+
+- Project skeleton.
+- Official OGP/data.gov.ie CSV source config.
+- Idempotent downloader in `scripts/download.js`.
+- Download manifest in `data/cache/download-manifest.json`.
+- Offline fallback: if a download fails but a non-empty local raw file exists, the downloader continues.
+- CSV adapter layer in `scripts/adapters/`.
+- Normalization in `scripts/normalize.js`.
+- Index building in `scripts/build-index.js`.
+- Category mapping in `config/category-map.json`.
+- Supplier aliases in `config/supplier-aliases.json`.
+
+Not implemented yet:
+
+- `scripts/serve.js`
+- Dashboard files in `src/`
+
+## Important Files
+
+- `prompt.md` contains the product and technical requirements.
+- `docs/implementation.md` contains the phased implementation plan.
+- `docs/data-source-notes.md` records confirmed source details and field assumptions.
+- `config/sources.json` defines downloadable data sources.
+- `scripts/download.js` downloads enabled sources into `data/raw/`.
+- `data/raw/ogp-etenders-contract-notices.csv` is the downloaded raw source file, when present locally.
+- `data/cache/download-manifest.json` records source URL, local filename, timestamps, `ETag`, `Last-Modified`, SHA-256 hash, and file size.
+
+## Commands
+
+```bash
+npm run download
+```
+
+Downloads all enabled sources from `config/sources.json`.
+
+```bash
+npm run download -- --force
+```
+
+Forces a re-download even if the server says the file is unchanged.
+
+```bash
+npm run normalize
+```
+
+Reads downloaded raw files and writes:
+
+- `data/processed/contracts.json`
+- `data/processed/contracts.csv`
+
+The normalized output keeps all tenders, not just completed awards, so it supports analysis by tender volume and estimated budget as well as winners and awarded value.
+
+```bash
+npm run build
+```
+
+Reads `data/processed/contracts.json` and writes dashboard-friendly indexes:
+
+- `data/processed/summary.json`
+- `data/processed/by-category.json`
+- `data/processed/by-company.json`
+- `data/processed/by-buyer.json`
+
+The company index explodes multi-supplier awards. Awarded value is split evenly across listed suppliers, recorded as `value_allocation_method: "split-evenly"`.
+
+Future commands are scaffolded but not implemented yet:
+
+```bash
+npm run prepare
+npm run serve
+```
+
+## Data Source
+
+The current data is fetched from the official Irish Government open data catalogue. The configured source lives in `config/sources.json`:
+
+- Name: Contract Notices Published on eTenders
+- Publisher: Office of Government Procurement
+- Dataset page: `https://data.gov.ie/en_GB/dataset/contract-notices-published-on-etenders`
+- CSV URL: `https://assets.gov.ie/static/documents/7ba65f1b/Public_Procurement_Opendata_Dataset.csv`
+- Local raw file: `data/raw/ogp-etenders-contract-notices.csv`
+- Adapter: `scripts/adapters/ogp-etenders-contract-notices.js`
+
+`npm run download` fetches the CSV URL above and saves it as `data/raw/ogp-etenders-contract-notices.csv`. The source is a snapshot-style CSV, not a runtime API used by the dashboard.
+
+The CSV includes more than only completed awards. It includes tender notices, budget/estimated value fields, CPV/category fields, buyer fields, and award-related fields. Normalization keeps all tenders and marks award status, rather than assuming every row is a completed award. This is deliberate because the dashboard needs both:
+
+- tender-market analysis: which buyers and sectors create the most tenders and estimated budget;
+- award analysis: which suppliers won contracts and awarded value.
+
+Known useful CSV columns include:
+
+- `Tender ID`
+- `Contracting Authority`
+- `Tender/Contract Name`
+- `Notice Published Date/Contract Created Date`
+- `Main Cpv Code`
+- `Main Cpv Code Description`
+- `Additional CPV Codes on CFT`
+- `Spend Category`
+- `Contract Type`
+- `Procedure`
+- `Notice Estimated Value (€)`
+- `Award Published`
+- `Awarded Value (€)`
+- `Awarded Suppliers`
+- `TED Notice Link`
+- `TED CAN Link`
+- `Platform`
+
+## Update And Delta Behavior
+
+The current downloader is idempotent, but it does not yet perform true source-side delta downloads.
+
+Current behavior:
+
+- On each `npm run download`, the script asks the server whether the configured CSV changed using `ETag` and `Last-Modified`.
+- If the remote file is unchanged, it skips downloading.
+- If the remote file changed, it downloads the full replacement CSV snapshot.
+- `npm run normalize` then rebuilds `data/processed/contracts.json` and `data/processed/contracts.csv` deterministically from the local raw snapshot.
+- Stable IDs, primarily `Tender ID`, let later processing identify records that are new, changed, or already known.
+
+True delta-only downloading is only possible if the source publishes incremental files, date-filtered exports, or an API that can return records changed since a timestamp. The current configured data.gov.ie/OGP source is a single CSV download, so the practical v1 approach is snapshot download plus local diff.
+
+A future delta integration can still be added locally:
+
+- keep the previous manifest and processed output;
+- download the new full CSV only when the remote snapshot changes;
+- normalize to a temporary output;
+- compare by stable `id`;
+- write local change files such as:
+  - `data/processed/delta-added.json`;
+  - `data/processed/delta-updated.json`;
+  - `data/processed/delta-removed.json`;
+- merge the current snapshot into indexes.
+
+This would avoid re-analyzing unchanged rows in later pipeline steps, but it would not avoid downloading the full CSV unless the official source adds an incremental endpoint.
+
+## Downloader Behavior
+
+`scripts/download.js`:
+
+- Reads `config/sources.json`.
+- Processes sources where `enabled !== false`.
+- Saves files to `data/raw/{source-id}.{extension}` unless `filename` is configured.
+- Uses conditional request headers from the manifest:
+  - `If-None-Match`
+  - `If-Modified-Since`
+- Skips when the server returns `304 Not Modified`.
+- Hashes downloaded content with SHA-256.
+- Logs unchanged content if a re-fetched file has the same hash.
+- Updates `data/cache/download-manifest.json`.
+- Supports `--force`.
+- Continues on network/download failure if a non-empty local file already exists.
+- Fails if the download fails and no local file exists.
+
+## Git And Data Policy
+
+Raw downloads must not be committed.
+
+Ignored:
+
+- `data/raw/*`
+- `data/cache/*`
+- `data/processed/contracts.json`
+- `data/processed/contracts.csv`
+- `data/processed/summary.json`
+- `data/processed/by-category.json`
+- `data/processed/by-company.json`
+- `data/processed/by-buyer.json`
+
+Tracked placeholders:
+
+- `data/raw/.gitkeep`
+- `data/cache/.gitkeep`
+- `data/processed/.gitkeep`
+
+Small processed sample data may be committed later so the dashboard can run immediately after cloning. Full processed outputs are generated locally because they are large derived artifacts.
+
+## Intended Pipeline
+
+The planned pipeline is:
+
+```text
+config/sources.json
+  -> scripts/download.js
+  -> data/raw/*
+  -> scripts/adapters/*
+  -> scripts/normalize.js
+  -> data/processed/contracts.json
+  -> scripts/build-index.js
+  -> data/processed/summary.json
+  -> data/processed/by-category.json
+  -> data/processed/by-company.json
+  -> data/processed/by-buyer.json
+  -> src dashboard
+```
+
+## Canonical Contract Shape
+
+Normalization should produce records like:
+
+```json
+{
+  "id": "stable unique id",
+  "source": "ogp-etenders-contract-notices",
+  "source_url": "https://assets.gov.ie/static/documents/7ba65f1b/Public_Procurement_Opendata_Dataset.csv",
+  "notice_url": "...",
+  "title": "...",
+  "buyer_name": "...",
+  "supplier_name": "...",
+  "supplier_normalized": "...",
+  "award_date": "YYYY-MM-DD",
+  "publication_date": "YYYY-MM-DD",
+  "contract_value_eur": 123456.78,
+  "value_confidence": "exact",
+  "currency": "EUR",
+  "cpv_codes": ["45000000"],
+  "main_cpv": "45000000",
+  "category": "Construction",
+  "category_confidence": "cpv",
+  "procedure_type": "...",
+  "contract_type": "Works",
+  "nuts_region": "...",
+  "duration_months": 12,
+  "framework": false,
+  "lots": [],
+  "raw": {}
+}
+```
+
+Do not invent missing values. Preserve original source rows in `raw`.
+
+## Normalized Fields
+
+`contracts.json` includes the canonical award-oriented fields from the prompt plus tender/budget fields needed for broader market analysis:
+
+- `estimated_value_eur`
+- `awarded_value_eur`
+- `budget_value_eur`
+- `tender_status`
+- `has_award`
+- `award_published`
+- `award_published_date`
+- `supplier_names`
+- `supplier_normalized_names`
+- `spend_category`
+- `no_of_bids_received`
+- `no_of_sme_bids_received`
+
+`contract_value_eur` is set to awarded value when available, otherwise estimated value. Use `value_confidence` to distinguish `exact`, `estimated`, and `missing`.
+
+## Index Files
+
+`npm run build` creates:
+
+- `summary.json`: top-level totals, date ranges, yearly breakdowns, category breakdowns, top buyers, and top suppliers.
+- `by-category.json`: category totals, top buyers, supplier share by award count, and supplier share by allocated awarded value.
+- `by-company.json`: per-supplier awards, allocated awarded value, buyers served, category breakdown, buyer breakdown, yearly trend, and award list.
+- `by-buyer.json`: per-buyer tender count, estimated budget, awards, awarded value, category breakdown, supplier breakdown, yearly trend, and tender list.
+
+The indexes include both tender-market metrics and award metrics:
+
+- tender count;
+- estimated budget;
+- award count;
+- awarded value;
+- average bids where available;
+- category and year breakdowns.
+
+## Next Implementation Step
+
+Implement the local static dashboard and server.
+
+Recommended next files:
+
+- `scripts/serve.js`
+- `src/index.html`
+- `src/styles.css`
+- `src/app.js`
+- `src/data-loader.js`
+- `src/charts.js`
+- `src/table.js`
+- `src/filters.js`
+
+The dashboard should load only files from `data/processed/` and should not call the live data source at runtime.
+
+## Notes For LLM Agents
+
+- Read `prompt.md` and `docs/implementation.md` before making broad changes.
+- Prefer small, working increments.
+- Do not add React, Vue, Angular, Svelte, or a backend.
+- Use built-in Node modules where practical.
+- Keep source-specific parsing in adapters.
+- Keep dashboard runtime static and local.
+- Do not commit raw downloaded files.
+- If changing downloader behavior, verify:
+  - first download;
+  - second unchanged run;
+  - `npm run download -- --force`;
+  - failed remote with existing local file;
+  - failed remote without local file.
