@@ -24,6 +24,7 @@
       <button class="tab" type="button" data-tab="company">Company Explorer</button>
       <button class="tab" type="button" data-tab="buyer">Buyer Explorer</button>
       <button class="tab" type="button" data-tab="contract-insights">Contract Insights</button>
+      <button class="tab" type="button" data-tab="low-competition">Low Competition Detail</button>
       <button class="tab" type="button" data-tab="contracts">Contract Table</button>
     </nav>
 
@@ -191,13 +192,67 @@
           <h3>Category Bid Competitiveness</h3>
           <div id="bid-category-table"></div>
         </section>
+        <div class="dashboard-grid">
+          <section class="panel table-panel">
+            <h3>Zero And One-Bid Contracts By Category</h3>
+            <div id="low-bid-category-table"></div>
+          </section>
+          <section class="panel table-panel">
+            <h3>Zero And One-Bid Contracts By Buyer</h3>
+            <div id="low-bid-buyer-table"></div>
+          </section>
+          <section class="panel table-panel">
+            <h3>Zero And One-Bid Contracts By Awarded Supplier</h3>
+            <div id="low-bid-supplier-table"></div>
+          </section>
+        </div>
         <section class="panel table-panel">
           <h3>Frequent Awarded Suppliers</h3>
           <div id="frequent-awarded-suppliers-table"></div>
         </section>
         <section class="panel table-panel">
+          <h3>Zero And One-Bid Contract Drilldown</h3>
+          <div id="low-bid-contract-table"></div>
+        </section>
+        <section class="panel table-panel">
           <h3>Award-To-Estimate Outliers</h3>
           <div id="award-estimate-outlier-table"></div>
+        </section>
+      </section>
+
+      <section id="low-competition" class="view" aria-labelledby="low-competition-title">
+        <div class="section-heading">
+          <h2 id="low-competition-title">Low Competition Detail</h2>
+          <p id="low-competition-subtitle">Zero and one-bid tenders filtered by category, buyer, or awarded supplier.</p>
+        </div>
+        <div class="toolbar">
+          <label>
+            Focus
+            <select id="low-competition-dimension">
+              <option value="category">Category</option>
+              <option value="buyer">Buyer</option>
+              <option value="supplier">Awarded supplier</option>
+            </select>
+          </label>
+          <label>
+            Value
+            <select id="low-competition-value"></select>
+          </label>
+        </div>
+        <div id="low-competition-kpis" class="kpi-grid"></div>
+        <div class="dashboard-grid">
+          <section class="panel">
+            <h3>Buyers In This Segment</h3>
+            <div id="low-competition-buyers-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Awarded Suppliers In This Segment</h3>
+            <div id="low-competition-suppliers-chart"></div>
+          </section>
+        </div>
+        <section class="panel table-panel">
+          <h3>Low-Competition Contracts</h3>
+          <div id="low-competition-contract-table"></div>
         </section>
       </section>
 

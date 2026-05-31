@@ -92,6 +92,8 @@ function normalizeOgpEtendersRecord(record, context) {
     spendCategory: raw["Spend Category"],
     categoryMap: context.categoryMap
   });
+  const tedNoticeUrl = cleanText(raw["TED Notice Link"]);
+  const tedAwardUrl = cleanText(raw["TED CAN Link"]);
   const sourceNoticeUrl = cleanText(record.notice_url);
   const hasAward = awardPublished || awardedValue !== null || supplierName !== "";
   const valueChoice = awardedValue ?? estimatedValue;
@@ -116,6 +118,8 @@ function normalizeOgpEtendersRecord(record, context) {
     source: record.source,
     source_url: record.source_url,
     notice_url: sourceNoticeUrl,
+    ted_notice_url: tedNoticeUrl,
+    ted_award_url: tedAwardUrl,
     title,
     buyer_name: buyerName,
     client_buyer_name: clientBuyerName,
@@ -410,7 +414,9 @@ function contractsToCsv(contracts) {
     ["procedure_type", (row) => row.procedure_type],
     ["contract_type", (row) => row.contract_type],
     ["no_of_bids_received", (row) => row.no_of_bids_received],
-    ["notice_url", (row) => row.notice_url]
+    ["notice_url", (row) => row.notice_url],
+    ["ted_notice_url", (row) => row.ted_notice_url],
+    ["ted_award_url", (row) => row.ted_award_url]
   ].map(([header, value]) => ({ header, value }));
 
   return toCsv(contracts, columns);

@@ -351,6 +351,26 @@ th {
   text-transform: uppercase;
 }
 
+.sort-button {
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 800;
+  text-align: inherit;
+  text-transform: inherit;
+}
+
+.sort-button:hover,
+.sort-button:focus-visible {
+  background: transparent;
+  color: var(--green);
+}
+
 td.numeric,
 th.numeric {
   text-align: right;

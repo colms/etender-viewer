@@ -144,6 +144,8 @@ Then("the awarded tender should include supplier, award value, estimated value, 
   assert.equal(awarded.category, "ICT / Software");
   assert.equal(awarded.spend_category, "Information and Communication Technology, and Office Equipment");
   assert.equal(awarded.no_of_bids_received, 4);
+  assert.equal(awarded.ted_notice_url, "https://example.test/notice/1001");
+  assert.equal(awarded.ted_award_url, "https://example.test/award/1001");
 });
 
 Then("the published tender should include estimated budget fields without inventing an award", async function () {
@@ -258,6 +260,14 @@ Then("the contract insights index should include bid competitiveness metrics", a
   assert.equal(insights.award_to_estimate_outliers[0].id, "sample-etenders:1001");
   assert.equal(Number(insights.award_to_estimate_outliers[0].award_to_estimate_percent.toFixed(2)), 93.33);
   assert.ok(!insights.award_to_estimate_outliers.some((row) => row.id === "sample-etenders:1004"));
+
+  assert.equal(insights.low_bid_contracts.length, 1);
+  assert.equal(insights.low_bid_contracts[0].id, "sample-etenders:1004");
+  assert.equal(insights.low_bid_by_category[0].category, "ICT / Software");
+  assert.equal(insights.low_bid_by_category[0].one_bid_count, 1);
+  assert.equal(insights.low_bid_by_buyer[0].buyer, "Sample County Council");
+  assert.equal(insights.low_bid_by_supplier[0].supplier, "Placeholder Supplier");
+  assert.equal(insights.low_bid_by_supplier[0].one_bid_count, 1);
 });
 
 Then("the dashboard page should be available", async function () {
@@ -267,6 +277,8 @@ Then("the dashboard page should be available", async function () {
   assert.match(html, /Irish eTenders Dashboard/);
   assert.match(html, /Category Explorer/);
   assert.match(html, /Contract Insights/);
+  assert.match(html, /Zero And One-Bid Contracts By Category/);
+  assert.match(html, /Low Competition Detail/);
   assert.match(html, /Contract Table/);
 });
 
@@ -286,6 +298,11 @@ Then("the dashboard script should include company and buyer navigation", async f
   assert.match(script, /applyRouteFromUrl/);
   assert.match(script, /updateUrl/);
   assert.match(script, /navigateToContractSearch/);
+  assert.match(script, /navigateToLowCompetition/);
+  assert.match(script, /resolveTenderDocumentLinks/);
+  assert.match(script, /tenderDocsCell/);
+  assert.match(script, /replaceCurrentScrollState/);
+  assert.match(script, /restoreRouteScroll/);
   assert.match(script, /entityButton/);
 });
 
@@ -303,6 +320,19 @@ Then("the contract insights data should be available through the server", async 
   const insights = await response.json();
   assert.equal(insights.overall.total_tenders, 4);
   assert.equal(insights.overall.known_bid_count, 3);
+});
+
+Then("the server should expose a tender document resolver endpoint", async function () {
+  const response = await fetch(`http://127.0.0.1:${this.dashboardPort}/api/resolve-resource-id`);
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(body.error, "Missing url parameter");
+
+  const direct = await fetch(`http://127.0.0.1:${this.dashboardPort}/api/resolve-resource-id?url=${encodeURIComponent("https://www.etenders.gov.ie/epps/dps/prepareViewCfTDPSWS.do?resourceId=12345")}`);
+  assert.equal(direct.status, 200);
+  const resolved = await direct.json();
+  assert.deepEqual(resolved.resource_ids, ["12345"]);
+  assert.equal(resolved.links[0], "https://www.etenders.gov.ie/epps/dps/prepareViewCfTDPSWS.do?resourceId=12345");
 });
 
 After(async function () {

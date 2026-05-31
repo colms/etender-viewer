@@ -1,5 +1,5 @@
 import { renderBarList } from "./charts.js";
-import { loadBuyers, loadCompanies, loadContracts, loadInitialData } from "./data-loader.js";
+import { loadBuyers, loadCompanies, loadContracts, loadInitialData, resolveTenderDocumentLinks } from "./data-loader.js";
 import { filterContracts, matchingKeys } from "./filters.js";
 import { renderTable, sourceLink } from "./table.js";
 import {
@@ -22,13 +22,19 @@ const state = {
   byBuyer: null,
   contracts: null,
   filteredContracts: [],
+  lowCompetition: {
+    dimension: "category",
+    value: ""
+  },
   companyIndexPromise: null,
   buyerIndexPromise: null,
   contractsPromise: null
 };
+const tenderDocsCache = new Map();
 
 const elements = {};
-const validTabs = new Set(["overview", "category", "company", "buyer", "contract-insights", "contracts"]);
+const validTabs = new Set(["overview", "category", "company", "buyer", "contract-insights", "low-competition", "contracts"]);
+let restoringRoute = false;
 
 document.addEventListener("DOMContentLoaded", async () => {
   bindElements();
@@ -41,7 +47,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     state.byCategory = byCategory;
     state.contractInsights = contractInsights;
     renderInitialDashboard();
-    window.addEventListener("popstate", () => applyRouteFromUrl());
+    window.history.replaceState({ scrollX: window.scrollX, scrollY: window.scrollY }, "", window.location.href);
+    window.addEventListener("popstate", (event) => applyRouteFromUrl({ state: event.state }));
     applyRouteFromUrl({ replace: true });
   } catch (error) {
     document.querySelector("main").prepend(errorNotice(error));
@@ -69,6 +76,13 @@ function bindControls() {
   elements["buyer-search-button"].addEventListener("click", renderBuyerOptions);
   elements["buyer-search"].addEventListener("input", debounce(renderBuyerOptions, 250));
   elements["buyer-select"].addEventListener("change", () => navigateToBuyer(elements["buyer-select"].value, { push: true, scroll: false }));
+  elements["low-competition-dimension"].addEventListener("change", () => {
+    populateLowCompetitionValues(elements["low-competition-dimension"].value);
+    navigateToLowCompetition(elements["low-competition-dimension"].value, elements["low-competition-value"].value, { push: true, scroll: false });
+  });
+  elements["low-competition-value"].addEventListener("change", () => {
+    navigateToLowCompetition(elements["low-competition-dimension"].value, elements["low-competition-value"].value, { push: true, scroll: false });
+  });
 
   const rerenderContracts = debounce(renderContractsTable, 200);
   for (const id of ["contract-search", "contract-category-filter", "contract-year-filter", "contract-status-filter"]) {
@@ -82,6 +96,8 @@ function renderInitialDashboard() {
   setStatus("Processed data loaded", `${state.summary.date_range.min} to ${state.summary.date_range.max}`);
   renderOverview();
   renderContractInsights();
+  populateLowCompetitionValues("category");
+  renderLowCompetitionDetail("category", state.contractInsights.low_bid_by_category[0]?.category ?? "");
   populateCategorySelects();
   renderCategory(Object.keys(state.byCategory).sort()[0]);
 }
@@ -103,8 +119,8 @@ function renderOverview() {
   renderInsights([
     ["Largest budget sector", `${topBudgetSector.label}: ${formatEUR(topBudgetSector.value)}`],
     ["Largest awarded sector", `${topAwardSector.label}: ${formatEUR(topAwardSector.value)}`],
-    ["Top awarded supplier", linkedInsight(topSupplier.supplier, formatEUR(topSupplier.allocated_awarded_value_eur), () => navigateToCompany(topSupplier.supplier))],
-    ["Top buyer by budget", linkedInsight(topBuyer.buyer, formatEUR(topBuyer.estimated_value_eur), () => navigateToBuyer(topBuyer.buyer))]
+    ["Top awarded supplier", linkedInsight(topSupplier.supplier, formatEUR(topSupplier.allocated_awarded_value_eur), () => navigateToCompany(topSupplier.supplier, { preserveReturnScroll: true }))],
+    ["Top buyer by budget", linkedInsight(topBuyer.buyer, formatEUR(topBuyer.estimated_value_eur), () => navigateToBuyer(topBuyer.buyer, { preserveReturnScroll: true }))]
   ]);
 
   renderBarList(
@@ -125,7 +141,7 @@ function renderOverview() {
   renderBarList(
     elements["top-buyers-chart"],
     state.summary.top_buyers_by_estimated_value.slice(0, 10).map((row) => ({ label: row.buyer, value: row.estimated_value_eur })),
-    { formatValue: formatEUR, onClickLabel: (row) => navigateToBuyer(row.label) }
+    { formatValue: formatEUR, onClickLabel: (row) => navigateToBuyer(row.label, { preserveReturnScroll: true }) }
   );
 }
 
@@ -152,7 +168,7 @@ function renderContractInsights() {
     })),
     {
       formatValue: (value) => formatPercent(value),
-      onClickLabel: (row) => navigateToCategory(row.label)
+      onClickLabel: (row) => navigateToCategory(row.label, { preserveReturnScroll: true })
     }
   );
 
@@ -164,7 +180,7 @@ function renderContractInsights() {
       .map((row) => ({ label: row.category, value: row.median_bids })),
     {
       formatValue: (value) => safeNumber(value),
-      onClickLabel: (row) => navigateToCategory(row.label)
+      onClickLabel: (row) => navigateToCategory(row.label, { preserveReturnScroll: true })
     }
   );
 
@@ -194,7 +210,7 @@ function renderContractInsights() {
     })),
     {
       formatValue: formatInteger,
-      onClickLabel: (row) => navigateToCompany(row.label)
+      onClickLabel: (row) => navigateToCompany(row.label, { preserveReturnScroll: true })
     }
   );
 
@@ -206,7 +222,7 @@ function renderContractInsights() {
     })),
     {
       formatValue: (value) => formatPercent(value),
-      onClickLabel: (row) => navigateToCompany(row.label)
+      onClickLabel: (row) => navigateToCompany(row.label, { preserveReturnScroll: true })
     }
   );
 
@@ -219,12 +235,12 @@ function renderContractInsights() {
     })),
     {
       formatValue: (value) => formatPercent(value),
-      onClickLabel: (row) => navigateToContractSearch(row.contract.title)
+      onClickLabel: (row) => navigateToContractSearch(row.contract.title, { preserveReturnScroll: true })
     }
   );
 
   renderTable(elements["bid-category-table"], [
-    { header: "Category", value: (row) => entityButton(row.category, () => navigateToCategory(row.category)) },
+    { header: "Category", value: (row) => entityButton(row.category, () => navigateToLowCompetition("category", row.category, { preserveReturnScroll: true })) },
     { header: "Tenders", value: (row) => formatInteger(row.total_tenders), numeric: true },
     { header: "Known bids", value: (row) => formatInteger(row.known_bid_count), numeric: true },
     { header: "Missing bids", value: (row) => formatInteger(row.missing_bid_count), numeric: true },
@@ -236,8 +252,32 @@ function renderContractInsights() {
     { header: "Budget won", value: (row) => formatPercent(row.weighted_award_to_estimate_percent), numeric: true }
   ], insights.by_category, { limit: 50 });
 
+  renderTable(elements["low-bid-category-table"], [
+    { header: "Category", value: (row) => entityButton(row.category, () => navigateToCategory(row.category, { preserveReturnScroll: true })) },
+    { header: "Zero bids", value: (row) => formatInteger(row.zero_bid_count), numeric: true },
+    { header: "One bid", value: (row) => formatInteger(row.one_bid_count), numeric: true },
+    { header: "Total", value: (row) => formatInteger(row.low_bid_count), numeric: true },
+    { header: "Awarded value", value: (row) => formatEUR(row.total_awarded_value_eur), numeric: true }
+  ], insights.low_bid_by_category, { limit: 25 });
+
+  renderTable(elements["low-bid-buyer-table"], [
+    { header: "Buyer", value: (row) => entityButton(row.buyer, () => navigateToLowCompetition("buyer", row.buyer, { preserveReturnScroll: true })) },
+    { header: "Zero bids", value: (row) => formatInteger(row.zero_bid_count), numeric: true },
+    { header: "One bid", value: (row) => formatInteger(row.one_bid_count), numeric: true },
+    { header: "Total", value: (row) => formatInteger(row.low_bid_count), numeric: true },
+    { header: "Awarded value", value: (row) => formatEUR(row.total_awarded_value_eur), numeric: true }
+  ], insights.low_bid_by_buyer, { limit: 25 });
+
+  renderTable(elements["low-bid-supplier-table"], [
+    { header: "Awarded supplier", value: (row) => row.supplier === "Unknown" ? entityButton("Unknown", () => navigateToLowCompetition("supplier", "Unknown", { preserveReturnScroll: true })) : entityButton(row.supplier, () => navigateToLowCompetition("supplier", row.supplier, { preserveReturnScroll: true })) },
+    { header: "Zero bids", value: (row) => formatInteger(row.zero_bid_count), numeric: true },
+    { header: "One bid", value: (row) => formatInteger(row.one_bid_count), numeric: true },
+    { header: "Total", value: (row) => formatInteger(row.low_bid_count), numeric: true },
+    { header: "Awarded value", value: (row) => formatEUR(row.allocated_awarded_value_eur), numeric: true }
+  ], insights.low_bid_by_supplier, { limit: 25 });
+
   renderTable(elements["frequent-awarded-suppliers-table"], [
-    { header: "Supplier", value: (row) => entityButton(row.supplier, () => navigateToCompany(row.supplier)) },
+    { header: "Supplier", value: (row) => entityButton(row.supplier, () => navigateToCompany(row.supplier, { preserveReturnScroll: true })) },
     { header: "Awards", value: (row) => formatInteger(row.award_count), numeric: true },
     { header: "Awarded value", value: (row) => formatEUR(row.allocated_awarded_value_eur), numeric: true },
     { header: "Estimated budget", value: (row) => formatEUR(row.allocated_estimated_value_eur), numeric: true },
@@ -245,15 +285,201 @@ function renderContractInsights() {
     { header: "Comparable awards", value: (row) => formatInteger(row.budget_capture_count), numeric: true }
   ], insights.frequent_awarded_suppliers, { limit: 50 });
 
+  renderTable(elements["low-bid-contract-table"], [
+    { header: "Title", value: (row) => entityButton(row.title, () => navigateToContractSearch(row.title, { preserveReturnScroll: true })) },
+    { header: "Bids", value: (row) => formatInteger(row.no_of_bids_received), numeric: true },
+    { header: "Buyer", value: (row) => row.buyer_name ? entityButton(row.buyer_name, () => navigateToBuyer(row.buyer_name, { preserveReturnScroll: true })) : "Unknown" },
+    { header: "Supplier", value: (row) => supplierButtons(row, { lowCompetition: true }) },
+    { header: "Category", value: (row) => entityButton(row.category, () => navigateToCategory(row.category, { preserveReturnScroll: true })) },
+    { header: "Awarded", value: (row) => formatEUR(row.awarded_value_eur), numeric: true }
+  ], insights.low_bid_contracts, { limit: 100 });
+
   renderTable(elements["award-estimate-outlier-table"], [
-    { header: "Title", value: (row) => row.title },
-    { header: "Buyer", value: (row) => row.buyer_name ? entityButton(row.buyer_name, () => navigateToBuyer(row.buyer_name)) : "Unknown" },
+    { header: "Title", value: (row) => contractTitleLink(row) },
+    { header: "Buyer", value: (row) => row.buyer_name ? entityButton(row.buyer_name, () => navigateToBuyer(row.buyer_name, { preserveReturnScroll: true })) : "Unknown" },
     { header: "Supplier", value: (row) => supplierButtons(row) },
     { header: "Category", value: (row) => row.category },
     { header: "Estimated", value: (row) => formatEUR(row.estimated_value_eur), numeric: true },
     { header: "Awarded", value: (row) => formatEUR(row.awarded_value_eur), numeric: true },
     { header: "% budget won", value: (row) => formatPercentOrUnknown(row.award_to_estimate_percent), numeric: true }
   ], insights.award_to_estimate_outliers, { limit: 50 });
+}
+
+function populateLowCompetitionValues(dimension) {
+  const values = lowCompetitionValues(dimension);
+  fillSelect(elements["low-competition-value"], values);
+}
+
+function renderLowCompetitionDetail(dimension, value) {
+  if (!value) {
+    return;
+  }
+
+  state.lowCompetition = { dimension, value };
+  elements["low-competition-dimension"].value = dimension;
+  populateLowCompetitionValues(dimension);
+  elements["low-competition-value"].value = value;
+
+  const contracts = lowCompetitionContracts(dimension, value);
+  const zeroBidCount = contracts.filter((contract) => contract.no_of_bids_received === 0).length;
+  const oneBidCount = contracts.filter((contract) => contract.no_of_bids_received === 1).length;
+  const awardedCount = contracts.filter((contract) => contract.has_award).length;
+  const estimatedValue = contracts.reduce((total, contract) => total + (contract.estimated_value_eur ?? 0), 0);
+  const awardedValue = contracts.reduce((total, contract) => total + (contract.awarded_value_eur ?? 0), 0);
+
+  elements["low-competition-subtitle"].textContent = `${dimensionLabel(dimension)}: ${value}`;
+  renderKpis(elements["low-competition-kpis"], [
+    ["Low-competition tenders", formatInteger(contracts.length)],
+    ["Zero-bid tenders", formatInteger(zeroBidCount)],
+    ["One-bid tenders", formatInteger(oneBidCount)],
+    ["Awarded", formatInteger(awardedCount)],
+    ["Estimated budget", formatEUR(estimatedValue)],
+    ["Awarded value", formatEUR(awardedValue)]
+  ]);
+
+  renderBarList(
+    elements["low-competition-buyers-chart"],
+    groupedContractRows(contracts, (contract) => contract.buyer_name || "Unknown", "count").slice(0, 15),
+    {
+      formatValue: formatInteger,
+      onClickLabel: (row) => navigateToLowCompetition("buyer", row.label, { preserveReturnScroll: true })
+    }
+  );
+  renderBarList(
+    elements["low-competition-suppliers-chart"],
+    groupedContractRows(contracts, (contract) => firstSupplierName(contract), "awardedValue").slice(0, 15),
+    {
+      formatValue: formatEUR,
+      onClickLabel: (row) => navigateToLowCompetition("supplier", row.label, { preserveReturnScroll: true })
+    }
+  );
+
+  renderTable(elements["low-competition-contract-table"], [
+    { header: "Title", value: (row) => entityButton(row.title, () => navigateToContractSearch(row.title, { preserveReturnScroll: true })), sortValue: (row) => row.title },
+    integerColumn("Bids", (row) => row.no_of_bids_received),
+    { header: "Buyer", value: (row) => row.buyer_name ? entityButton(row.buyer_name, () => navigateToLowCompetition("buyer", row.buyer_name, { preserveReturnScroll: true })) : "Unknown", sortValue: (row) => row.buyer_name },
+    { header: "Supplier", value: (row) => supplierButtons(row), sortValue: (row) => row.supplier_normalized || row.supplier_name },
+    { header: "Category", value: (row) => entityButton(row.category, () => navigateToLowCompetition("category", row.category, { preserveReturnScroll: true })), sortValue: (row) => row.category },
+    dateColumn("Published", (row) => row.publication_date),
+    eurColumn("Estimated", (row) => row.estimated_value_eur),
+    eurColumn("Awarded", (row) => row.awarded_value_eur)
+  ], contracts, { limit: 200 });
+}
+
+function textColumn(header, getter) {
+  return { header, value: getter, sortValue: getter };
+}
+
+function integerColumn(header, getter) {
+  return {
+    header,
+    value: (row) => formatInteger(getter(row)),
+    sortValue: getter,
+    numeric: true
+  };
+}
+
+function eurColumn(header, getter) {
+  return {
+    header,
+    value: (row) => formatEUR(getter(row)),
+    sortValue: getter,
+    numeric: true
+  };
+}
+
+function percentColumn(header, getter) {
+  return {
+    header,
+    value: (row) => formatPercent(getter(row)),
+    sortValue: getter,
+    numeric: true
+  };
+}
+
+function percentOptionalColumn(header, getter) {
+  return {
+    header,
+    value: (row) => formatPercentOrUnknown(getter(row)),
+    sortValue: getter,
+    numeric: true
+  };
+}
+
+function numberColumn(header, getter) {
+  return {
+    header,
+    value: (row) => safeNumber(getter(row)),
+    sortValue: getter,
+    numeric: true
+  };
+}
+
+function dateColumn(header, getter) {
+  return {
+    header,
+    value: (row) => formatDate(getter(row)),
+    sortValue: getter
+  };
+}
+
+function lowCompetitionValues(dimension) {
+  const insights = state.contractInsights;
+  if (dimension === "buyer") {
+    return insights.low_bid_by_buyer.map((row) => row.buyer);
+  }
+  if (dimension === "supplier") {
+    return insights.low_bid_by_supplier.map((row) => row.supplier);
+  }
+  return insights.low_bid_by_category.map((row) => row.category);
+}
+
+function lowCompetitionContracts(dimension, value) {
+  return state.contractInsights.low_bid_contracts.filter((contract) => {
+    if (dimension === "buyer") {
+      return (contract.buyer_name || "Unknown") === value;
+    }
+    if (dimension === "supplier") {
+      return supplierTargets(contract).includes(value);
+    }
+    return (contract.category || "Other") === value;
+  });
+}
+
+function groupedContractRows(contracts, keyFn, metric) {
+  const groups = new Map();
+  for (const contract of contracts) {
+    const key = keyFn(contract);
+    if (!groups.has(key)) {
+      groups.set(key, { label: key, count: 0, awardedValue: 0 });
+    }
+    const group = groups.get(key);
+    group.count += 1;
+    group.awardedValue += contract.awarded_value_eur ?? 0;
+  }
+  return [...groups.values()]
+    .map((row) => ({ label: row.label, value: metric === "awardedValue" ? row.awardedValue : row.count }))
+    .sort((a, b) => Number(b.value) - Number(a.value) || a.label.localeCompare(b.label));
+}
+
+function firstSupplierName(contract) {
+  return supplierTargets(contract)[0] ?? "Unknown";
+}
+
+function supplierTargets(contract) {
+  if (contract.supplier_normalized_names?.length) {
+    return contract.supplier_normalized_names;
+  }
+  if (contract.supplier_normalized) {
+    return contract.supplier_normalized.split(";").map((name) => name.trim()).filter(Boolean);
+  }
+  return ["Unknown"];
+}
+
+function dimensionLabel(dimension) {
+  if (dimension === "buyer") return "Buyer";
+  if (dimension === "supplier") return "Awarded supplier";
+  return "Category";
 }
 
 function renderInsights(items) {
@@ -298,15 +524,15 @@ function renderCategory(category) {
   renderBarList(
     elements["category-supplier-count-chart"],
     data.top_suppliers_by_count.map((row) => ({ label: row.supplier, value: row.award_count })),
-    { formatValue: formatInteger, onClickLabel: (row) => navigateToCompany(row.label) }
+    { formatValue: formatInteger, onClickLabel: (row) => navigateToCompany(row.label, { preserveReturnScroll: true }) }
   );
   renderBarList(
     elements["category-supplier-value-chart"],
     data.top_suppliers_by_value.map((row) => ({ label: row.supplier, value: row.allocated_awarded_value_eur })),
-    { formatValue: formatEUR, onClickLabel: (row) => navigateToCompany(row.label) }
+    { formatValue: formatEUR, onClickLabel: (row) => navigateToCompany(row.label, { preserveReturnScroll: true }) }
   );
   renderTable(elements["category-supplier-table"], [
-    { header: "Supplier", value: (row) => entityButton(row.supplier, () => navigateToCompany(row.supplier)) },
+    { header: "Supplier", value: (row) => entityButton(row.supplier, () => navigateToCompany(row.supplier, { preserveReturnScroll: true })) },
     { header: "Awards", value: (row) => formatInteger(row.award_count), numeric: true },
     { header: "% awards", value: (row) => formatPercent(row.percent_of_category_contracts), numeric: true },
     { header: "Awarded value", value: (row) => formatEUR(row.allocated_awarded_value_eur), numeric: true },
@@ -354,7 +580,7 @@ function renderCompany(companyName) {
   renderBarList(elements["company-category-chart"], objectRows(data.categories), { formatValue: formatInteger });
   renderBarList(elements["company-buyer-chart"], objectRows(data.buyers), {
     formatValue: formatInteger,
-    onClickLabel: (row) => navigateToBuyer(row.label)
+    onClickLabel: (row) => navigateToBuyer(row.label, { preserveReturnScroll: true })
   });
   renderContractSummaryTable(elements["company-contracts-table"], data.contracts, 50);
 }
@@ -399,7 +625,7 @@ function renderBuyer(buyerName) {
   renderBarList(
     elements["buyer-supplier-chart"],
     data.top_suppliers.map((row) => ({ label: row.supplier, value: row.allocated_awarded_value_eur })),
-    { formatValue: formatEUR, onClickLabel: (row) => navigateToCompany(row.label) }
+    { formatValue: formatEUR, onClickLabel: (row) => navigateToCompany(row.label, { preserveReturnScroll: true }) }
   );
   renderContractSummaryTable(elements["buyer-contracts-table"], data.contracts, 50);
 }
@@ -441,28 +667,87 @@ function renderContractsTable() {
   elements["contracts-table-summary"].textContent = `${formatInteger(filtered.length)} matching tenders. Showing first 100.`;
 
   renderTable(elements["contracts-table"], [
-    { header: "Title", value: (row) => row.title },
-    { header: "Buyer", value: (row) => row.buyer_name ? entityButton(row.buyer_name, () => navigateToBuyer(row.buyer_name)) : "Unknown" },
-    { header: "Supplier", value: (row) => supplierButtons(row) },
-    { header: "Category", value: (row) => row.category },
-    { header: "Published", value: (row) => formatDate(row.publication_date) },
-    { header: "Value", value: (row) => formatEUR(row.contract_value_eur), numeric: true },
-    { header: "% budget won", value: (row) => formatPercentOrUnknown(row.award_to_estimate_percent), numeric: true },
-    { header: "CPV", value: (row) => row.main_cpv || "Unknown" },
-    { header: "Source", value: (row) => sourceLink(row.notice_url) }
+    { header: "Title", value: (row) => contractTitleLink(row), sortValue: (row) => row.title },
+    { header: "Buyer", value: (row) => row.buyer_name ? entityButton(row.buyer_name, () => navigateToBuyer(row.buyer_name, { preserveReturnScroll: true })) : "Unknown", sortValue: (row) => row.buyer_name },
+    { header: "Supplier", value: (row) => supplierButtons(row), sortValue: (row) => row.supplier_normalized || row.supplier_name },
+    textColumn("Category", (row) => row.category),
+    dateColumn("Published", (row) => row.publication_date),
+    eurColumn("Value", (row) => row.contract_value_eur),
+    percentOptionalColumn("% budget won", (row) => row.award_to_estimate_percent),
+    textColumn("CPV", (row) => row.main_cpv || "Unknown"),
+    { header: "Tender docs", value: (row) => tenderDocsCell(row), sortValue: (row) => tenderDocsCache.get(row.id)?.status || "" },
+    { header: "Source", value: (row) => sourceLink(row.notice_url), sortValue: (row) => row.notice_url }
   ], filtered, { limit: 100 });
 }
 
 function renderContractSummaryTable(container, rows, limit) {
   renderTable(container, [
-    { header: "Title", value: (row) => row.title },
-    { header: "Buyer", value: (row) => row.buyer_name ? entityButton(row.buyer_name, () => navigateToBuyer(row.buyer_name)) : "Unknown" },
-    { header: "Supplier", value: (row) => supplierButtons(row) },
-    { header: "Category", value: (row) => row.category },
-    { header: "Date", value: (row) => formatDate(row.award_date || row.publication_date) },
-    { header: "Awarded", value: (row) => formatEUR(row.allocated_awarded_value_eur ?? row.awarded_value_eur), numeric: true },
-    { header: "% budget won", value: (row) => formatPercentOrUnknown(row.award_to_estimate_percent), numeric: true }
+    { header: "Title", value: (row) => contractTitleLink(row), sortValue: (row) => row.title },
+    { header: "Buyer", value: (row) => row.buyer_name ? entityButton(row.buyer_name, () => navigateToBuyer(row.buyer_name, { preserveReturnScroll: true })) : "Unknown", sortValue: (row) => row.buyer_name },
+    { header: "Supplier", value: (row) => supplierButtons(row), sortValue: (row) => row.supplier_normalized || row.supplier_name || row.supplier_display_name },
+    textColumn("Category", (row) => row.category),
+    dateColumn("Date", (row) => row.award_date || row.publication_date),
+    eurColumn("Awarded", (row) => row.allocated_awarded_value_eur ?? row.awarded_value_eur),
+    percentOptionalColumn("% budget won", (row) => row.award_to_estimate_percent)
   ], rows ?? [], { limit });
+}
+
+function contractTitleLink(row) {
+  return entityButton(row.title || "Untitled", () => navigateToContractSearch(row.title, { preserveReturnScroll: true }));
+}
+
+function tenderDocsCell(contract) {
+  const key = contract.id;
+  const cached = tenderDocsCache.get(key);
+  if (cached?.links?.length) {
+    return tenderDocsLinks(cached.links);
+  }
+  if (cached?.status === "loading") {
+    return "Resolving...";
+  }
+  if (cached?.status === "missing") {
+    return "Not found";
+  }
+  if (cached?.status === "error") {
+    return entityButton(cached.message || "Retry", () => resolveTenderDocsForContract(contract));
+  }
+
+  const button = entityButton("Resolve", () => resolveTenderDocsForContract(contract));
+  button.title = "Resolve eTenders tender document link from TED notice data";
+  return button;
+}
+
+async function resolveTenderDocsForContract(contract) {
+  tenderDocsCache.set(contract.id, { status: "loading" });
+  renderContractsTable();
+  try {
+    const result = await resolveTenderDocumentLinks(contract);
+    tenderDocsCache.set(contract.id, result.links?.length ? { status: "resolved", links: result.links } : { status: "missing", links: [] });
+  } catch (error) {
+    tenderDocsCache.set(contract.id, { status: "error", links: [], message: tenderDocsErrorMessage(error) });
+  }
+  renderContractsTable();
+}
+
+function tenderDocsErrorMessage(error) {
+  if (String(error.message).includes("404")) {
+    return "Restart server";
+  }
+  return "Retry";
+}
+
+function tenderDocsLinks(links) {
+  const list = document.createElement("div");
+  list.className = "name-list";
+  links.forEach((url, index) => {
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noreferrer";
+    link.textContent = links.length === 1 ? "Tender docs" : `Tender docs ${index + 1}`;
+    list.append(link);
+  });
+  return list;
 }
 
 function activateTab(tab, options = {}) {
@@ -523,6 +808,18 @@ function navigateToCategory(category, options = {}) {
   }
 }
 
+function navigateToLowCompetition(dimension, value, options = {}) {
+  if (!["category", "buyer", "supplier"].includes(dimension) || !value) return;
+  activateTab("low-competition");
+  renderLowCompetitionDetail(dimension, value);
+  if (options.update !== false) {
+    updateUrl({ view: "low-competition", dimension, value }, urlOptions(options));
+  }
+  if (options.scroll !== false) {
+    elements["low-competition-title"].scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
 async function navigateToContractSearch(search, options = {}) {
   if (!search) return;
   activateTab("contracts");
@@ -541,24 +838,41 @@ async function navigateToContractSearch(search, options = {}) {
 }
 
 async function applyRouteFromUrl(options = {}) {
+  restoringRoute = Boolean(options.state);
   const route = readRoute();
   if (route.view === "company" && route.company) {
     await navigateToCompany(route.company, { replace: options.replace, update: Boolean(options.replace), scroll: false });
+    restoreRouteScroll(options.state);
+    restoringRoute = false;
     return;
   }
   if (route.view === "buyer" && route.buyer) {
     await navigateToBuyer(route.buyer, { replace: options.replace, update: Boolean(options.replace), scroll: false });
+    restoreRouteScroll(options.state);
+    restoringRoute = false;
     return;
   }
   if (route.view === "category" && route.category) {
     navigateToCategory(route.category, { replace: options.replace, update: Boolean(options.replace), scroll: false });
+    restoreRouteScroll(options.state);
+    restoringRoute = false;
+    return;
+  }
+  if (route.view === "low-competition" && route.lowDimension && route.lowValue) {
+    navigateToLowCompetition(route.lowDimension, route.lowValue, { replace: options.replace, update: Boolean(options.replace), scroll: false });
+    restoreRouteScroll(options.state);
+    restoringRoute = false;
     return;
   }
   if (route.view === "contracts" && route.search) {
     await navigateToContractSearch(route.search, { replace: options.replace, update: Boolean(options.replace), scroll: false });
+    restoreRouteScroll(options.state);
+    restoringRoute = false;
     return;
   }
   activateTab(route.view, options.replace ? { replace: true } : {});
+  restoreRouteScroll(options.state);
+  restoringRoute = false;
 }
 
 function readRoute() {
@@ -569,11 +883,19 @@ function readRoute() {
     category: params.get("category") || "",
     company: params.get("company") || "",
     buyer: params.get("buyer") || "",
-    search: params.get("search") || ""
+    search: params.get("search") || "",
+    lowDimension: params.get("dimension") || "",
+    lowValue: params.get("value") || ""
   };
 }
 
 function updateUrl(route, options = {}) {
+  if (restoringRoute) {
+    return;
+  }
+  if (options.preserveReturnScroll) {
+    replaceCurrentScrollState();
+  }
   const url = new URL(window.location.href);
   url.search = "";
   if (route.view && route.view !== "overview") {
@@ -591,6 +913,12 @@ function updateUrl(route, options = {}) {
   if (route.search) {
     url.searchParams.set("search", route.search);
   }
+  if (route.dimension) {
+    url.searchParams.set("dimension", route.dimension);
+  }
+  if (route.value) {
+    url.searchParams.set("value", route.value);
+  }
 
   const next = `${url.pathname}${url.search}`;
   const current = `${window.location.pathname}${window.location.search}`;
@@ -599,9 +927,9 @@ function updateUrl(route, options = {}) {
   }
 
   if (options.push) {
-    window.history.pushState({}, "", next);
+    window.history.pushState({ scrollX: 0, scrollY: 0 }, "", next);
   } else if (options.replace) {
-    window.history.replaceState({}, "", next);
+    window.history.replaceState({ scrollX: window.scrollX, scrollY: window.scrollY }, "", next);
   }
 }
 
@@ -609,7 +937,28 @@ function urlOptions(options) {
   if (options.replace) {
     return { replace: true };
   }
-  return { push: options.push ?? true };
+  return {
+    push: options.push ?? true,
+    preserveReturnScroll: options.preserveReturnScroll
+  };
+}
+
+function replaceCurrentScrollState() {
+  window.history.replaceState(
+    { ...(window.history.state ?? {}), scrollX: window.scrollX, scrollY: window.scrollY },
+    "",
+    window.location.href
+  );
+}
+
+function restoreRouteScroll(historyState) {
+  if (!historyState || !Number.isFinite(historyState.scrollY)) {
+    return;
+  }
+
+  requestAnimationFrame(() => {
+    window.scrollTo(historyState.scrollX ?? 0, historyState.scrollY);
+  });
 }
 
 function linkedInsight(name, value, onClick) {
@@ -627,7 +976,7 @@ function entityButton(label, onClick) {
   return button;
 }
 
-function supplierButtons(row) {
+function supplierButtons(row, options = {}) {
   const normalized = row.supplier_normalized_names?.length
     ? row.supplier_normalized_names
     : row.supplier_normalized
@@ -650,7 +999,10 @@ function supplierButtons(row) {
   list.className = "name-list";
   const targets = normalized.length ? normalized : display;
   targets.forEach((target, index) => {
-    list.append(entityButton(display[index] ?? target, () => navigateToCompany(target)));
+    const action = options.lowCompetition
+      ? () => navigateToLowCompetition("supplier", target, { preserveReturnScroll: true })
+      : () => navigateToCompany(target, { preserveReturnScroll: true });
+    list.append(entityButton(display[index] ?? target, action));
   });
   return list;
 }

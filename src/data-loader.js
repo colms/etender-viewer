@@ -28,6 +28,19 @@ export function loadContracts() {
   return loadJson("/data/processed/contracts.json");
 }
 
+export async function resolveTenderDocumentLinks(contract) {
+  const source = contract.ted_notice_url || contract.notice_url || contract.ted_award_url;
+  if (!source) {
+    return { links: [] };
+  }
+
+  const response = await fetch(`/api/resolve-resource-id?url=${encodeURIComponent(source)}`);
+  if (!response.ok) {
+    throw new Error(`Could not resolve tender documents: ${response.status}`);
+  }
+  return response.json();
+}
+
 async function fetchJson(path) {
   const response = await fetch(path);
   if (!response.ok) {

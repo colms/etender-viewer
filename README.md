@@ -108,6 +108,7 @@ Examples:
 
 ```text
 http://127.0.0.1:4173/?view=contract-insights
+http://127.0.0.1:4173/?view=low-competition&dimension=category&value=ICT%20%2F%20Software
 http://127.0.0.1:4173/?view=category&category=Construction
 http://127.0.0.1:4173/?view=company&company=Ernst%20And%20Young
 http://127.0.0.1:4173/?view=buyer&buyer=Health%20Service%20Executive%20(HSE)
@@ -303,7 +304,7 @@ Do not invent missing values. Preserve original source rows in `raw`.
 - `by-category.json`: category totals, top buyers, supplier share by award count, and supplier share by allocated awarded value.
 - `by-company.json`: per-supplier awards, allocated awarded value, buyers served, category breakdown, buyer breakdown, yearly trend, and award list.
 - `by-buyer.json`: per-buyer tender count, estimated budget, awards, awarded value, category breakdown, supplier breakdown, yearly trend, and tender list.
-- `contract-insights.json`: bid competitiveness metrics, including zero-bid tenders, one-bid tenders, single-bid-or-less rates, median bids, average bids, frequent awarded suppliers, award-to-estimated-budget percentages, and category/procedure/year breakdowns.
+- `contract-insights.json`: bid competitiveness metrics, including zero-bid tenders, one-bid tenders, single-bid-or-less rates, median bids, average bids, frequent awarded suppliers, award-to-estimated-budget percentages, zero/one-bid drilldowns by category/buyer/awarded supplier, and category/procedure/year breakdowns.
 
 Supplier rankings in `contract-insights.json` are based on awarded suppliers because the current OGP CSV does not include the names of unsuccessful bidders.
 
@@ -328,9 +329,11 @@ The dashboard is designed around the questions most likely to matter when explor
 - Category Explorer: supplier concentration inside a sector, including supplier share by award count and awarded value.
 - Company Explorer: awards won by supplier, allocated awarded value, top buyers, category mix, and recent awards.
 - Buyer Explorer: public bodies by tender count and budget, supplier mix, category mix, and recent tenders.
-- Contract Insights: bid competitiveness, zero-bid and one-bid counts, median bids, weak competition by category, bid reporting by year, frequent awarded suppliers, and the percentage of estimated budget won by final awarded value.
+- Contract Insights: bid competitiveness, zero-bid and one-bid counts, median bids, weak competition by category, bid reporting by year, frequent awarded suppliers, zero/one-bid drilldowns by category/buyer/awarded supplier, and the percentage of estimated budget won by final awarded value.
+- Low Competition Detail: a focused drilldown for zero/one-bid tenders filtered by category, buyer, or awarded supplier, with KPIs, related buyers/suppliers, and the underlying contract table.
 - Award-to-estimate outliers are shown in their own chart and table so unusually low estimates do not distort the main summary.
 - Contract Table: lazy-loads the full normalized dataset for search, filtering, source links, and CSV export.
+- Contract Table also includes a `Tender docs` column. Click `Resolve` to look up the Irish eTenders `resourceId` from TED notice data and open `https://www.etenders.gov.ie/epps/dps/prepareViewCfTDPSWS.do?resourceId=...`. Resolution is asynchronous and does not block the table loading.
 
 The dashboard loads `summary.json`, `by-category.json`, and `contract-insights.json` first. Larger files such as `by-company.json`, `by-buyer.json`, and `contracts.json` are loaded only when their views are opened.
 
@@ -345,6 +348,8 @@ Recommended next files:
 - Consider adding paginated detail JSON files per company and buyer.
 
 The dashboard currently loads only files from `data/processed/` and does not call the live data source at runtime.
+
+Exception: the `Tender docs` resolver is an explicit on-demand action in the Contract Table. It calls the local `npm run serve` server at `/api/resolve-resource-id`, and that server performs TED XML/search lookups to find the eTenders resource ID. It prefers competition notices and uses award notices only to find the related competition notice.
 
 ## Notes For LLM Agents
 

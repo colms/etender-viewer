@@ -14,6 +14,8 @@ const srcDir = process.env.ETENDER_SRC_DIR
 const dataDir = path.join(rootDir, "data");
 const port = Number(process.env.PORT ?? process.argv.find((arg) => arg.startsWith("--port="))?.split("=")[1] ?? 4173);
 const host = process.env.HOST ?? "127.0.0.1";
+const TED_SEARCH_URL = "https://api.ted.europa.eu/v3/notices/search";
+const resourceCache = new Map();
 
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
@@ -27,6 +29,11 @@ const mimeTypes = {
 
 const server = createServer(async (request, response) => {
   try {
+    const handledApi = await handleApiRequest(request, response);
+    if (handledApi) {
+      return;
+    }
+
     const filePath = resolveRequestPath(request.url ?? "/");
     if (!filePath) {
       sendText(response, 404, "Not found");
@@ -74,6 +81,119 @@ function resolveRequestPath(rawUrl) {
   return safeJoin(srcDir, pathname.slice(1));
 }
 
+async function handleApiRequest(request, response) {
+  const url = new URL(request.url ?? "/", `http://${host}:${port}`);
+  if (url.pathname !== "/api/resolve-resource-id") {
+    return false;
+  }
+
+  const start = url.searchParams.get("url") || url.searchParams.get("ted") || "";
+  if (!start) {
+    sendJson(response, 400, { error: "Missing url parameter" });
+    return true;
+  }
+
+  try {
+    const publicationNumber = publicationNumberFromUrlOrValue(start);
+    const cacheKey = publicationNumber;
+    if (!resourceCache.has(cacheKey)) {
+      resourceCache.set(cacheKey, resourceIdsFromTed(publicationNumber));
+    }
+    const resourceIds = await resourceCache.get(cacheKey);
+    sendJson(response, 200, {
+      publication_number: publicationNumber,
+      resource_ids: resourceIds,
+      links: resourceIds.map((resourceId) => etendersDocumentUrl(resourceId))
+    });
+  } catch (error) {
+    const directResourceIds = extractResourceIds(start);
+    if (directResourceIds.length > 0) {
+      sendJson(response, 200, {
+        publication_number: "",
+        resource_ids: directResourceIds,
+        links: directResourceIds.map((resourceId) => etendersDocumentUrl(resourceId))
+      });
+      return true;
+    }
+    sendJson(response, 502, { error: error.message });
+  }
+
+  return true;
+}
+
+function publicationNumberFromUrlOrValue(value) {
+  const match = String(value).match(/(\d{5,8}-20\d{2})/);
+  if (!match) {
+    throw new Error(`No TED publication number found in: ${value}`);
+  }
+  return match[1];
+}
+
+async function resourceIdsFromTed(startPublicationNumber) {
+  const xml = await tedXml(startPublicationNumber);
+  const direct = extractResourceIds(xml);
+  if (direct.length > 0) {
+    return direct;
+  }
+
+  const contractFolderId = extractContractFolderId(xml);
+  if (!contractFolderId) {
+    return [];
+  }
+
+  const relatedPubs = await tedSearchPublicationNumbers(`procedure-identifier = "${contractFolderId}"`);
+  const found = new Set();
+  for (const publicationNumber of relatedPubs) {
+    const relatedXml = await tedXml(publicationNumber);
+    extractResourceIds(relatedXml).forEach((resourceId) => found.add(resourceId));
+  }
+  return [...found].sort();
+}
+
+async function tedXml(publicationNumber) {
+  const response = await fetch(`https://ted.europa.eu/en/notice/${publicationNumber}/xml`);
+  if (!response.ok) {
+    throw new Error(`TED XML request failed for ${publicationNumber}: HTTP ${response.status}`);
+  }
+  return response.text();
+}
+
+function extractResourceIds(text) {
+  return [...new Set([...decodeURIComponent(text).matchAll(/resourceId=(\d+)/g)].map((match) => match[1]))].sort();
+}
+
+function extractContractFolderId(xmlText) {
+  const match = xmlText.match(/<(?:[^:>]+:)?ContractFolderID(?:\s[^>]*)?>([^<]+)<\/(?:[^:>]+:)?ContractFolderID>/);
+  return match?.[1]?.trim() || "";
+}
+
+async function tedSearchPublicationNumbers(query) {
+  const response = await fetch(TED_SEARCH_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      query,
+      fields: ["publication-number", "notice-title", "notice-type", "publication-date", "procedure-identifier"],
+      limit: "50",
+      scope: "ALL",
+      checkQuerySyntax: false,
+      paginationMode: "ITERATION"
+    })
+  });
+  if (!response.ok) {
+    throw new Error(`TED search request failed: HTTP ${response.status}`);
+  }
+
+  const data = await response.json();
+  return (data.notices || data.results || [])
+    .map((notice) => notice["publication-number"])
+    .filter(Boolean);
+}
+
+function etendersDocumentUrl(resourceId) {
+  return `https://www.etenders.gov.ie/epps/dps/prepareViewCfTDPSWS.do?resourceId=${encodeURIComponent(resourceId)}`;
+}
+
 function safeJoin(baseDir, relativePath) {
   const resolved = path.resolve(baseDir, relativePath);
   if (!resolved.startsWith(path.resolve(baseDir))) {
@@ -85,4 +205,12 @@ function safeJoin(baseDir, relativePath) {
 function sendText(response, statusCode, text) {
   response.writeHead(statusCode, { "Content-Type": "text/plain; charset=utf-8" });
   response.end(text);
+}
+
+function sendJson(response, statusCode, value) {
+  response.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
+  response.end(JSON.stringify(value));
 }

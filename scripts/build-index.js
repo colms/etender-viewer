@@ -367,6 +367,8 @@ function buildContractInsights(contracts) {
       total_awarded_value_eur: sumBy(rows, (row) => row.awarded_value_eur)
     }))
     .sort(compareBy("total_tenders", "tender_status"));
+  const lowBidContracts = contracts
+    .filter((contract) => Number.isFinite(contract.no_of_bids_received) && contract.no_of_bids_received <= 1);
 
   return roundObject({
     generated_at: new Date().toISOString(),
@@ -376,6 +378,13 @@ function buildContractInsights(contracts) {
     by_procedure: byProcedure,
     by_year: byYear,
     by_status: byStatus,
+    low_bid_contracts: lowBidContracts
+      .sort(compareBy("awarded_value_eur", "estimated_value_eur", "title"))
+      .slice(0, 500)
+      .map((contract) => contractSummary(contract)),
+    low_bid_by_category: lowBidBreakdown(lowBidContracts, (contract) => contract.category || "Other", "category"),
+    low_bid_by_buyer: lowBidBreakdown(lowBidContracts, (contract) => contract.buyer_name || "Unknown", "buyer"),
+    low_bid_by_supplier: lowBidSupplierBreakdown(lowBidContracts),
     low_competition_categories: byCategory
       .filter((row) => row.known_bid_count >= 25)
       .slice(0, 20),
@@ -413,6 +422,71 @@ function buildContractInsights(contracts) {
       .slice(0, 100)
       .map((contract) => contractSummary(contract))
   });
+}
+
+function lowBidBreakdown(contracts, keyFn, keyName) {
+  return [...groupBy(contracts, keyFn).entries()]
+    .map(([key, rows]) => ({
+      [keyName]: key,
+      zero_bid_count: rows.filter((row) => row.no_of_bids_received === 0).length,
+      one_bid_count: rows.filter((row) => row.no_of_bids_received === 1).length,
+      low_bid_count: rows.length,
+      awarded_count: rows.filter((row) => row.has_award).length,
+      total_estimated_value_eur: sumBy(rows, (row) => row.estimated_value_eur),
+      total_awarded_value_eur: sumBy(rows, (row) => row.awarded_value_eur)
+    }))
+    .sort(compareBy("low_bid_count", "total_awarded_value_eur", keyName))
+    .slice(0, 100);
+}
+
+function lowBidSupplierBreakdown(contracts) {
+  const stats = new Map();
+
+  for (const contract of contracts) {
+    const allocations = supplierAllocations(contract);
+    if (allocations.length === 0) {
+      const unknown = ensureStats(stats, "Unknown", () => ({
+        supplier: "Unknown",
+        zero_bid_count: 0,
+        one_bid_count: 0,
+        low_bid_count: 0,
+        awarded_count: 0,
+        allocated_awarded_value_eur: 0
+      }));
+      addLowBidSupplierStats(unknown, contract, { allocatedValue: 0 });
+      continue;
+    }
+
+    for (const allocation of allocations) {
+      const supplier = ensureStats(stats, allocation.supplier, () => ({
+        supplier: allocation.supplier,
+        zero_bid_count: 0,
+        one_bid_count: 0,
+        low_bid_count: 0,
+        awarded_count: 0,
+        allocated_awarded_value_eur: 0
+      }));
+      addLowBidSupplierStats(supplier, contract, allocation);
+    }
+  }
+
+  return [...stats.values()]
+    .sort(compareBy("low_bid_count", "allocated_awarded_value_eur", "supplier"))
+    .slice(0, 100);
+}
+
+function addLowBidSupplierStats(stats, contract, allocation) {
+  if (contract.no_of_bids_received === 0) {
+    stats.zero_bid_count += 1;
+  }
+  if (contract.no_of_bids_received === 1) {
+    stats.one_bid_count += 1;
+  }
+  stats.low_bid_count += 1;
+  if (contract.has_award) {
+    stats.awarded_count += 1;
+  }
+  stats.allocated_awarded_value_eur += allocation.allocatedValue;
 }
 
 function bidStats(rows) {
@@ -554,10 +628,13 @@ function contractSummary(contract, extra = {}) {
     awarded_value_eur: contract.awarded_value_eur,
     award_to_estimate_percent: contract.award_to_estimate_percent,
     contract_value_eur: contract.contract_value_eur,
+    no_of_bids_received: contract.no_of_bids_received,
     main_cpv: contract.main_cpv,
     procedure_type: contract.procedure_type,
     contract_type: contract.contract_type,
     notice_url: contract.notice_url,
+    ted_notice_url: contract.ted_notice_url,
+    ted_award_url: contract.ted_award_url,
     ...extra
   };
 }
