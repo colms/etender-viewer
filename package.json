@@ -16,5 +16,8 @@
   },
   "devDependencies": {
     "@cucumber/cucumber": "^12.9.0"
+  },
+  "dependencies": {
+    "plotly.js-dist-min": "^3.5.1"
   }
 }

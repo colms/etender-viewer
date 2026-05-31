@@ -10,7 +10,9 @@ Feature: Build analysis indexes
     And the category index should include tender budget and supplier award share
     And the company index should allocate supplier award value
     And the buyer index should include tender and supplier breakdowns
+    And the explorer indexes should preserve bid counts and category mix inputs
     And the contract insights index should include bid competitiveness metrics
+    And the SME treemap hierarchy should fully cover displayed parent values
     And the built indexes should have internally consistent totals
 
   Scenario: Building indexes keeps complete sortable low-competition rows

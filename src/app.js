@@ -1,4 +1,14 @@
-import { makeHistogram, renderBarList, renderFunnel, renderHeatmap, renderHistogram, renderScatter } from "./charts.js";
+import {
+  makeHistogram,
+  renderBarList,
+  renderBoxPlot,
+  renderFunnel,
+  renderHeatmap,
+  renderHistogram,
+  renderSankey,
+  renderScatter,
+  renderTreemap
+} from "./charts.js";
 import { loadBuyers, loadCompanies, loadContracts, loadInitialData, resolveTenderDocumentLinks } from "./data-loader.js";
 import { filterContracts, matchingKeys } from "./filters.js";
 import { renderTable, sourceLink } from "./table.js";
@@ -129,12 +139,18 @@ function renderOverview() {
   renderBarList(
     elements["category-budget-chart"],
     topEntries(state.summary.estimated_value_by_category, 10),
-    { formatValue: formatEUR }
+    {
+      formatValue: formatEUR,
+      onClickLabel: (row) => navigateToCategory(row.label, { preserveReturnScroll: true })
+    }
   );
   renderBarList(
     elements["category-awards-chart"],
     topEntries(state.summary.awards_by_category, 10),
-    { formatValue: formatInteger }
+    {
+      formatValue: formatInteger,
+      onClickLabel: (row) => navigateToCategory(row.label, { preserveReturnScroll: true })
+    }
   );
   renderBarList(
     elements["awarded-year-chart"],
@@ -332,7 +348,7 @@ function renderSmeOpportunity() {
     opportunities.slice(0, 10).map((row) => ({ label: row.category, value: row.opportunity_score })),
     {
       formatValue: (value) => safeNumber(value),
-      onClickLabel: (row) => navigateToLowCompetition("category", row.label, { preserveReturnScroll: true })
+      onClickLabel: (row) => navigateToSmeCategory(row.label, { preserveReturnScroll: true })
     }
   );
 
@@ -344,7 +360,7 @@ function renderSmeOpportunity() {
       .map((row) => ({ label: row.category, value: row.single_bid_or_less_rate })),
     {
       formatValue: (value) => formatPercent(value),
-      onClickLabel: (row) => navigateToLowCompetition("category", row.label, { preserveReturnScroll: true })
+      onClickLabel: (row) => navigateToSmeCategory(row.label, { preserveReturnScroll: true })
     }
   );
   renderHistogram(elements["sme-supplier-awards-histogram"], state.contractInsights.distributions.supplier_award_counts);
@@ -372,7 +388,7 @@ function renderSmeOpportunity() {
       .map((row) => ({ label: row.category, value: 100 - row.incumbency_risk_score })),
     {
       formatValue: (value) => safeNumber(value),
-      onClickLabel: (row) => navigateToCategory(row.label, { preserveReturnScroll: true })
+      onClickLabel: (row) => navigateToSmeCategory(row.label, { preserveReturnScroll: true })
     }
   );
   renderBarList(
@@ -479,7 +495,9 @@ function renderSmeCategoryDetail(category) {
       onClickLabel: (row) => navigateToBuyer(row.label, { preserveReturnScroll: true })
     }
   );
-  renderHeatmap(elements["sme-category-heatmap"], details.buyer_year_heatmap);
+  renderHeatmap(elements["sme-category-heatmap"], details.buyer_year_heatmap, {
+    onClickCell: (cell) => navigateToBuyer(cell.buyer, { preserveReturnScroll: true })
+  });
   renderScatter(
     elements["sme-category-scatter"],
     details.opportunity_quadrant,
@@ -490,6 +508,28 @@ function renderSmeCategoryDetail(category) {
     }
   );
   renderFunnel(elements["sme-category-funnel"], details.funnel, { formatValue: formatInteger });
+  renderSankey(elements["sme-category-sankey"], details.supplier_flow, {
+    onClickNode: (node) => {
+      if (node?.type === "supplier") navigateToCompany(node.supplier, { preserveReturnScroll: true });
+      if (node?.type === "buyer") navigateToBuyer(node.buyer, { preserveReturnScroll: true });
+      if (node?.type === "category") navigateToSmeCategory(node.category, { preserveReturnScroll: true });
+    }
+  });
+  renderTreemap(
+    elements["sme-category-treemap"],
+    details.buyer_treemap,
+    {
+      height: 640,
+      onClickNode: (row) => {
+        if (row?.buyer) navigateToBuyer(row.buyer, { preserveReturnScroll: true });
+        else if (row?.label) navigateToSmeCategory(row.label, { preserveReturnScroll: true });
+      }
+    }
+  );
+  renderBoxPlot(elements["sme-category-boxplot"], details.value_boxplot, {
+    yLabel: "Contract value EUR",
+    onClickSeries: (row) => navigateToBuyer(row.label, { preserveReturnScroll: true })
+  });
 
   renderTable(elements["sme-category-buyer-table"], [
     { header: "Buyer", value: (row) => entityButton(row.buyer, () => navigateToBuyer(row.buyer, { preserveReturnScroll: true })), sortValue: (row) => row.buyer },
@@ -560,7 +600,7 @@ function renderLowCompetitionDetail(dimension, value) {
     groupedContractRows(contracts, (contract) => contract.buyer_name || "Unknown", "count").slice(0, 15),
     {
       formatValue: formatInteger,
-      onClickLabel: (row) => navigateToLowCompetition("buyer", row.label, { preserveReturnScroll: true })
+      onClickLabel: (row) => navigateToBuyer(row.label, { preserveReturnScroll: true })
     }
   );
   renderBarList(
@@ -568,7 +608,7 @@ function renderLowCompetitionDetail(dimension, value) {
     groupedContractRows(contracts, (contract) => firstSupplierName(contract), "awardedValue").slice(0, 15),
     {
       formatValue: formatEUR,
-      onClickLabel: (row) => navigateToLowCompetition("supplier", row.label, { preserveReturnScroll: true })
+      onClickLabel: (row) => row.label !== "Unknown" ? navigateToCompany(row.label, { preserveReturnScroll: true }) : null
     }
   );
   renderHistogram(
@@ -811,7 +851,10 @@ function renderCompany(companyName) {
     ["Buyers served", formatInteger(data.buyers_served)],
     ["Avg award", formatEUR(data.average_awarded_value)]
   ]);
-  renderBarList(elements["company-category-chart"], objectRows(data.categories), { formatValue: formatInteger });
+  renderBarList(elements["company-category-chart"], objectRows(data.categories), {
+    formatValue: formatInteger,
+    onClickLabel: (row) => navigateToCategory(row.label, { preserveReturnScroll: true })
+  });
   renderBarList(elements["company-buyer-chart"], objectRows(data.buyers), {
     formatValue: formatInteger,
     onClickLabel: (row) => navigateToBuyer(row.label, { preserveReturnScroll: true })
@@ -855,6 +898,10 @@ function renderBuyerOptions() {
 function renderBuyer(buyerName) {
   const data = state.byBuyer?.[buyerName];
   if (!data) return;
+  const indexedCategoryRows = objectRows(data.categories);
+  const categoryRows = indexedCategoryRows.length
+    ? indexedCategoryRows
+    : groupedContractRows(data.contracts ?? [], (contract) => contract.category || "Other", "count").slice(0, 15);
   elements["buyer-select"].value = buyerName;
   renderKpis(elements["buyer-kpis"], [
     ["Tenders issued", formatInteger(data.tender_count)],
@@ -863,7 +910,10 @@ function renderBuyer(buyerName) {
     ["Awarded value", formatEUR(data.awarded_value_eur)],
     ["Avg tender budget", formatEUR(data.average_estimated_value_eur)]
   ]);
-  renderBarList(elements["buyer-category-chart"], objectRows(data.categories), { formatValue: formatInteger });
+  renderBarList(elements["buyer-category-chart"], categoryRows, {
+    formatValue: formatInteger,
+    onClickLabel: (row) => navigateToCategory(row.label, { preserveReturnScroll: true })
+  });
   renderBarList(
     elements["buyer-supplier-chart"],
     data.top_suppliers.map((row) => ({ label: row.supplier, value: row.allocated_awarded_value_eur })),
@@ -938,6 +988,7 @@ function renderContractSummaryTable(container, rows, limit) {
     { header: "Supplier", value: (row) => supplierButtons(row), sortValue: (row) => row.supplier_normalized || row.supplier_name || row.supplier_display_name },
     textColumn("Category", (row) => row.category),
     dateColumn("Date", (row) => row.award_date || row.publication_date),
+    integerColumn("Bids", (row) => row.no_of_bids_received),
     eurColumn("Estimated", (row) => row.estimated_value_eur),
     eurColumn("Awarded", (row) => row.allocated_awarded_value_eur ?? row.awarded_value_eur),
     percentOptionalColumn("% budget won", (row) => row.award_to_estimate_percent)
@@ -1014,6 +1065,7 @@ function activateTab(tab, options = {}) {
   if (options.push || options.replace) {
     updateUrl({ view: tab }, options);
   }
+  resizeVisiblePlots();
 }
 
 async function navigateToCompany(companyName, options = {}) {
@@ -1328,6 +1380,15 @@ function objectRows(object) {
     .map(([label, value]) => ({ label, value }))
     .sort((a, b) => Number(b.value) - Number(a.value) || a.label.localeCompare(b.label))
     .slice(0, 15);
+}
+
+function resizeVisiblePlots() {
+  if (!window.Plotly) {
+    return;
+  }
+  requestAnimationFrame(() => {
+    document.querySelectorAll(".view.is-active .plotly-chart").forEach((node) => window.Plotly.Plots.resize(node));
+  });
 }
 
 function countBins() {

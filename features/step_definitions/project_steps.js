@@ -355,6 +355,24 @@ Then("the buyer index should include tender and supplier breakdowns", async func
   assert.deepEqual(cork.top_suppliers, []);
 });
 
+Then("the explorer indexes should preserve bid counts and category mix inputs", async function () {
+  const byCompany = await readJson(path.join(this.tempRoot, "data", "processed", "by-company.json"));
+  const byBuyer = await readJson(path.join(this.tempRoot, "data", "processed", "by-buyer.json"));
+
+  const companyContract = byCompany["Acme Software"].contracts.find((contract) => contract.title === "Network software services");
+  assert.ok(companyContract);
+  assert.equal(companyContract.no_of_bids_received, 4);
+  assert.equal(companyContract.category, "ICT / Software");
+
+  const buyer = byBuyer["Donegal County Council"];
+  assert.equal(buyer.categories["ICT / Software"], 1);
+  assert.ok(buyer.contracts.some((contract) => contract.no_of_bids_received === 4));
+
+  const cork = byBuyer["Cork City Council"];
+  assert.equal(cork.categories.Construction, 1);
+  assert.ok(cork.contracts.some((contract) => contract.category === "Construction"));
+});
+
 Then("the contract insights index should include bid competitiveness metrics", async function () {
   const insights = await readJson(path.join(this.tempRoot, "data", "processed", "contract-insights.json"));
   assert.equal(insights.overall.total_tenders, 4);
@@ -408,10 +426,31 @@ Then("the contract insights index should include bid competitiveness metrics", a
   assert.ok(Array.isArray(insights.sme_category_details["ICT / Software"].buyer_year_heatmap.cells));
   assert.ok(Array.isArray(insights.sme_category_details["ICT / Software"].opportunity_quadrant));
   assert.ok(Array.isArray(insights.sme_category_details["ICT / Software"].funnel));
+  assert.ok(Array.isArray(insights.sme_category_details["ICT / Software"].supplier_flow.links));
+  assert.ok(Array.isArray(insights.sme_category_details["ICT / Software"].supplier_flow.nodes));
+  assert.ok(insights.sme_category_details["ICT / Software"].supplier_flow.nodes.some((node) => node.type === "buyer"));
+  assert.ok(insights.sme_category_details["ICT / Software"].supplier_flow.nodes.some((node) => node.type === "supplier"));
+  assert.ok(Array.isArray(insights.sme_category_details["ICT / Software"].buyer_treemap));
+  assert.ok(Array.isArray(insights.sme_category_details["ICT / Software"].value_boxplot));
   assert.equal(insights.distributions.supplier_award_counts.find((bin) => bin.label === "1").count, 2);
   assert.equal(insights.distributions.supplier_buyers_served.find((bin) => bin.label === "1").count, 2);
   assert.equal(insights.distributions.bid_counts.find((bin) => bin.label === "1").count, 1);
   assert.ok(insights.distributions.award_values.some((bin) => bin.count > 0));
+});
+
+Then("the SME treemap hierarchy should fully cover displayed parent values", async function () {
+  const insights = await readJson(path.join(this.tempRoot, "data", "processed", "contract-insights.json"));
+  const treemap = insights.sme_category_details["ICT / Software"].buyer_treemap;
+  assert.ok(treemap.every((node) => node.id));
+
+  for (const parent of treemap) {
+    const children = treemap.filter((node) => node.parent === parent.id);
+    if (!children.length) {
+      continue;
+    }
+    const childTotal = children.reduce((total, child) => total + child.value, 0);
+    assert.equal(childTotal, parent.value, `Children should cover ${parent.label}`);
+  }
 });
 
 Then("the built indexes should have internally consistent totals", async function () {
@@ -479,6 +518,9 @@ Then("the dashboard page should be available", async function () {
   assert.match(html, /Buyer \/ Year Heatmap/);
   assert.match(html, /Opportunity Quadrant/);
   assert.match(html, /Opportunity Funnel/);
+  assert.match(html, /Buyer \/ Supplier Flow/);
+  assert.match(html, /Buyer Value Treemap/);
+  assert.match(html, /Buyer Contract Value Spread/);
   assert.match(html, /Contract Table/);
 });
 
@@ -514,6 +556,38 @@ Then("the dashboard script should include company and buyer navigation", async f
   assert.match(tableScript, /filterOperators/);
   assert.match(tableScript, /on-or-before/);
   assert.match(tableScript, /not-contains/);
+});
+
+Then("the dashboard should load Plotly and resize charts on tab changes", async function () {
+  const htmlResponse = await fetch(`http://127.0.0.1:${this.dashboardPort}/`);
+  assert.equal(htmlResponse.status, 200);
+  const html = await htmlResponse.text();
+  assert.match(html, /\/vendor\/plotly\.min\.js/);
+
+  const vendorResponse = await fetch(`http://127.0.0.1:${this.dashboardPort}/vendor/plotly.min.js`);
+  assert.equal(vendorResponse.status, 200);
+
+  const appResponse = await fetch(`http://127.0.0.1:${this.dashboardPort}/app.js`);
+  assert.equal(appResponse.status, 200);
+  const appScript = await appResponse.text();
+  assert.match(appScript, /resizeVisiblePlots/);
+  assert.match(appScript, /Plotly\.Plots\.resize/);
+
+  const chartsResponse = await fetch(`http://127.0.0.1:${this.dashboardPort}/charts.js`);
+  assert.equal(chartsResponse.status, 200);
+  const chartScript = await chartsResponse.text();
+  assert.match(chartScript, /renderTreemap/);
+  assert.match(chartScript, /linkPlotText/);
+  assert.match(chartScript, /ResizeObserver/);
+});
+
+Then("the dashboard should include explorer bid columns and category mix fallback", async function () {
+  const response = await fetch(`http://127.0.0.1:${this.dashboardPort}/app.js`);
+  assert.equal(response.status, 200);
+  const script = await response.text();
+  assert.match(script, /integerColumn\("Bids", \(row\) => row\.no_of_bids_received\)/);
+  assert.match(script, /groupedContractRows\(data\.contracts \?\? \[\], \(contract\) => contract\.category \|\| "Other", "count"\)/);
+  assert.match(script, /renderBarList\(elements\["buyer-category-chart"\], categoryRows/);
 });
 
 Then("the summary data should be available through the server", async function () {

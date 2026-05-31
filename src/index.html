@@ -415,6 +415,18 @@
             <h3>Opportunity Funnel</h3>
             <div id="sme-category-funnel"></div>
           </section>
+          <section class="panel">
+            <h3>Buyer / Supplier Flow</h3>
+            <div id="sme-category-sankey"></div>
+          </section>
+          <section class="panel full-row figure-large">
+            <h3>Buyer Value Treemap</h3>
+            <div id="sme-category-treemap"></div>
+          </section>
+          <section class="panel">
+            <h3>Buyer Contract Value Spread</h3>
+            <div id="sme-category-boxplot"></div>
+          </section>
         </div>
         <section class="panel table-panel">
           <h3>Recommended First Targets</h3>
@@ -473,6 +485,7 @@
       <div class="empty-state">No matching data.</div>
     </template>
 
+    <script src="/vendor/plotly.min.js"></script>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

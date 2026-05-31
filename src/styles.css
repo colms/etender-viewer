@@ -198,6 +198,10 @@ main {
   margin-bottom: 14px;
 }
 
+#overview .dashboard-grid,
+#category .dashboard-grid,
+#low-competition .dashboard-grid,
+#sme-category .dashboard-grid,
 #contract-insights .dashboard-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -207,12 +211,26 @@ main {
 }
 
 .panel {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   padding: 18px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
   box-shadow: var(--shadow);
+}
+
+.full-row {
+  grid-column: 1 / -1;
+}
+
+.figure-large .plotly-chart {
+  min-height: 640px;
+}
+
+#sme-category-treemap {
+  min-height: 640px;
 }
 
 .toolbar {
@@ -484,6 +502,12 @@ button.scatter-point:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.plotly-chart {
+  flex: 1 1 auto;
+  min-height: 340px;
+  width: 100%;
+}
+
 .table-panel {
   overflow: hidden;
 }
@@ -653,6 +677,10 @@ a {
 }
 
 @media (max-width: 960px) {
+  #overview .dashboard-grid,
+  #category .dashboard-grid,
+  #low-competition .dashboard-grid,
+  #sme-category .dashboard-grid,
   #contract-insights .dashboard-grid,
   #sme-opportunity .dashboard-grid {
     grid-template-columns: 1fr;

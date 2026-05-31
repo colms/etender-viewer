@@ -654,6 +654,9 @@ function buildSmeCategoryDetails(contracts) {
       buyer_year_heatmap: categoryBuyerYearHeatmap(rows),
       opportunity_quadrant: categoryOpportunityQuadrant(rows),
       funnel: categoryOpportunityFunnel(rows),
+      supplier_flow: categorySupplierFlow(category, rows),
+      buyer_treemap: categoryBuyerTreemap(category, rows),
+      value_boxplot: categoryValueBoxplot(rows),
       opportunity_contracts: categoryOpportunityContracts(rows)
     });
   }
@@ -807,6 +810,102 @@ function categoryOpportunityFunnel(rows) {
     { label: "Two bids or fewer", value: lowCompetitionRows.length },
     { label: "Awarded supplier known", value: newEntrantRows.length }
   ];
+}
+
+function categorySupplierFlow(category, rows) {
+  const labels = [category];
+  const nodes = [{ label: category, type: "category", category }];
+  const labelIndex = new Map([[category, 0]]);
+  const links = [];
+  const topBuyerRows = [...groupBy(rows.filter((contract) => contract.has_award), (contract) => contract.buyer_name || "Unknown").entries()]
+    .filter(([buyer]) => buyer !== "Unknown")
+    .map(([buyer, buyerRows]) => ({ buyer, rows: buyerRows, value: sumBy(buyerRows, (row) => row.awarded_value_eur) }))
+    .sort(compareBy("value", "buyer"))
+    .slice(0, 7);
+
+  for (const buyerRow of topBuyerRows) {
+    const buyerIndex = addFlowLabel(labels, nodes, labelIndex, buyerRow.buyer, { type: "buyer", buyer: buyerRow.buyer });
+    links.push({ source: 0, target: buyerIndex, value: Math.max(1, buyerRow.value) });
+    const suppliers = new Map();
+    for (const contract of buyerRow.rows) {
+      for (const allocation of supplierAllocations(contract)) {
+        suppliers.set(allocation.supplier, (suppliers.get(allocation.supplier) ?? 0) + allocation.allocatedValue);
+      }
+    }
+    [...suppliers.entries()]
+      .map(([supplier, value]) => ({ supplier, value }))
+      .sort(compareBy("value", "supplier"))
+      .slice(0, 4)
+      .forEach((supplierRow) => {
+        const supplierIndex = addFlowLabel(labels, nodes, labelIndex, supplierRow.supplier, { type: "supplier", supplier: supplierRow.supplier });
+        links.push({ source: buyerIndex, target: supplierIndex, value: Math.max(1, supplierRow.value) });
+      });
+  }
+
+  return { labels, nodes, links };
+}
+
+function addFlowLabel(labels, nodes, labelIndex, label, metadata) {
+  if (!labelIndex.has(label)) {
+    labelIndex.set(label, labels.length);
+    labels.push(label);
+    nodes.push({ label, ...metadata });
+  }
+  return labelIndex.get(label);
+}
+
+function categoryBuyerTreemap(category, rows) {
+  const buyerRows = [...groupBy(rows, (contract) => contract.buyer_name || "Unknown").entries()]
+    .filter(([buyer]) => buyer !== "Unknown")
+    .map(([buyer, buyerContracts]) => ({ buyer, rows: buyerContracts, value: buyerContracts.length }))
+    .sort(compareBy("value", "buyer"))
+    .slice(0, 10);
+  const rootValue = buyerRows.reduce((total, buyerRow) => total + buyerRow.value, 0);
+  const rootId = `category:${category}`;
+  const output = [{ id: rootId, label: category, parent: "", value: rootValue }];
+
+  for (const buyerRow of buyerRows) {
+    const buyerId = `buyer:${buyerRow.buyer}`;
+    output.push({ id: buyerId, label: buyerRow.buyer, parent: rootId, value: buyerRow.value, buyer: buyerRow.buyer });
+    const bands = buildSmeValueBands(buyerRow.rows).filter((band) => band.tender_count > 0);
+    const bandTotal = bands.reduce((total, band) => total + band.tender_count, 0);
+    for (const band of bands) {
+      output.push({
+        id: `${buyerId}:band:${band.band}`,
+        label: `${buyerRow.buyer}: ${band.band}`,
+        parent: buyerId,
+        value: band.tender_count,
+        buyer: buyerRow.buyer,
+        band: band.band
+      });
+    }
+    const unmatchedCount = buyerRow.value - bandTotal;
+    if (unmatchedCount > 0) {
+      output.push({
+        id: `${buyerId}:band:other`,
+        label: `${buyerRow.buyer}: Other / unknown size`,
+        parent: buyerId,
+        value: unmatchedCount,
+        buyer: buyerRow.buyer,
+        band: "Other / unknown size"
+      });
+    }
+  }
+  return output;
+}
+
+function categoryValueBoxplot(rows) {
+  return [...groupBy(rows, (contract) => contract.buyer_name || "Unknown").entries()]
+    .filter(([buyer]) => buyer !== "Unknown")
+    .map(([buyer, buyerRows]) => ({
+      label: buyer,
+      values: buyerRows
+        .map((contract) => contract.awarded_value_eur ?? contract.estimated_value_eur)
+        .filter((value) => Number.isFinite(value) && value > 0)
+    }))
+    .filter((row) => row.values.length >= 3)
+    .sort((a, b) => b.values.length - a.values.length || a.label.localeCompare(b.label))
+    .slice(0, 10);
 }
 
 function categoryOpportunityContracts(rows) {

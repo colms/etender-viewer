@@ -12,6 +12,9 @@ const srcDir = process.env.ETENDER_SRC_DIR
   ? path.resolve(process.env.ETENDER_SRC_DIR)
   : path.join(rootDir, "src");
 const dataDir = path.join(rootDir, "data");
+const nodeModulesDir = process.env.ETENDER_NODE_MODULES_DIR
+  ? path.resolve(process.env.ETENDER_NODE_MODULES_DIR)
+  : path.resolve(__dirname, "..", "node_modules");
 const port = Number(process.env.PORT ?? process.argv.find((arg) => arg.startsWith("--port="))?.split("=")[1] ?? 4173);
 const host = process.env.HOST ?? "127.0.0.1";
 const TED_SEARCH_URL = "https://api.ted.europa.eu/v3/notices/search";
@@ -78,6 +81,10 @@ function resolveRequestPath(rawUrl) {
 
   if (pathname.startsWith("/data/")) {
     return safeJoin(rootDir, pathname.slice(1));
+  }
+
+  if (pathname === "/vendor/plotly.min.js") {
+    return safeJoin(nodeModulesDir, "plotly.js-dist-min/plotly.min.js");
   }
 
   return safeJoin(srcDir, pathname.slice(1));
