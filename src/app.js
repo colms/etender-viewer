@@ -20,7 +20,10 @@ const state = {
   byCompany: null,
   byBuyer: null,
   contracts: null,
-  filteredContracts: []
+  filteredContracts: [],
+  companyIndexPromise: null,
+  buyerIndexPromise: null,
+  contractsPromise: null
 };
 
 const elements = {};
@@ -49,14 +52,7 @@ function bindElements() {
 
 function bindTabs() {
   document.querySelectorAll(".tab").forEach((button) => {
-    button.addEventListener("click", () => {
-      const tab = button.dataset.tab;
-      document.querySelectorAll(".tab").forEach((node) => node.classList.toggle("is-active", node === button));
-      document.querySelectorAll(".view").forEach((node) => node.classList.toggle("is-active", node.id === tab));
-      if (tab === "company") ensureCompanyIndex();
-      if (tab === "buyer") ensureBuyerIndex();
-      if (tab === "contracts") ensureContracts();
-    });
+    button.addEventListener("click", () => activateTab(button.dataset.tab));
   });
 }
 
@@ -101,8 +97,8 @@ function renderOverview() {
   renderInsights([
     ["Largest budget sector", `${topBudgetSector.label}: ${formatEUR(topBudgetSector.value)}`],
     ["Largest awarded sector", `${topAwardSector.label}: ${formatEUR(topAwardSector.value)}`],
-    ["Top awarded supplier", `${topSupplier.supplier}: ${formatEUR(topSupplier.allocated_awarded_value_eur)}`],
-    ["Top buyer by budget", `${topBuyer.buyer}: ${formatEUR(topBuyer.estimated_value_eur)}`]
+    ["Top awarded supplier", linkedInsight(topSupplier.supplier, formatEUR(topSupplier.allocated_awarded_value_eur), () => navigateToCompany(topSupplier.supplier))],
+    ["Top buyer by budget", linkedInsight(topBuyer.buyer, formatEUR(topBuyer.estimated_value_eur), () => navigateToBuyer(topBuyer.buyer))]
   ]);
 
   renderBarList(
@@ -123,7 +119,7 @@ function renderOverview() {
   renderBarList(
     elements["top-buyers-chart"],
     state.summary.top_buyers_by_estimated_value.slice(0, 10).map((row) => ({ label: row.buyer, value: row.estimated_value_eur })),
-    { formatValue: formatEUR }
+    { formatValue: formatEUR, onClickLabel: (row) => navigateToBuyer(row.label) }
   );
 }
 
@@ -135,7 +131,11 @@ function renderInsights(items) {
     const title = document.createElement("b");
     title.textContent = label;
     const detail = document.createElement("span");
-    detail.textContent = value;
+    if (value instanceof Node) {
+      detail.append(value);
+    } else {
+      detail.textContent = value;
+    }
     node.append(title, detail);
     elements["overview-insights"].append(node);
   }
@@ -165,15 +165,15 @@ function renderCategory(category) {
   renderBarList(
     elements["category-supplier-count-chart"],
     data.top_suppliers_by_count.map((row) => ({ label: row.supplier, value: row.award_count })),
-    { formatValue: formatInteger }
+    { formatValue: formatInteger, onClickLabel: (row) => navigateToCompany(row.label) }
   );
   renderBarList(
     elements["category-supplier-value-chart"],
     data.top_suppliers_by_value.map((row) => ({ label: row.supplier, value: row.allocated_awarded_value_eur })),
-    { formatValue: formatEUR }
+    { formatValue: formatEUR, onClickLabel: (row) => navigateToCompany(row.label) }
   );
   renderTable(elements["category-supplier-table"], [
-    { header: "Supplier", value: (row) => row.supplier },
+    { header: "Supplier", value: (row) => entityButton(row.supplier, () => navigateToCompany(row.supplier)) },
     { header: "Awards", value: (row) => formatInteger(row.award_count), numeric: true },
     { header: "% awards", value: (row) => formatPercent(row.percent_of_category_contracts), numeric: true },
     { header: "Awarded value", value: (row) => formatEUR(row.allocated_awarded_value_eur), numeric: true },
@@ -187,8 +187,14 @@ async function ensureCompanyIndex() {
   if (state.byCompany) {
     return;
   }
+  if (state.companyIndexPromise) {
+    await state.companyIndexPromise;
+    return;
+  }
   showLoading("company-loading", true);
-  state.byCompany = await loadCompanies();
+  state.companyIndexPromise = loadCompanies();
+  state.byCompany = await state.companyIndexPromise;
+  state.companyIndexPromise = null;
   showLoading("company-loading", false);
   renderCompanyOptions();
 }
@@ -213,7 +219,10 @@ function renderCompany(companyName) {
     ["Avg award", formatEUR(data.average_awarded_value)]
   ]);
   renderBarList(elements["company-category-chart"], objectRows(data.categories), { formatValue: formatInteger });
-  renderBarList(elements["company-buyer-chart"], objectRows(data.buyers), { formatValue: formatInteger });
+  renderBarList(elements["company-buyer-chart"], objectRows(data.buyers), {
+    formatValue: formatInteger,
+    onClickLabel: (row) => navigateToBuyer(row.label)
+  });
   renderContractSummaryTable(elements["company-contracts-table"], data.contracts, 50);
 }
 
@@ -221,8 +230,14 @@ async function ensureBuyerIndex() {
   if (state.byBuyer) {
     return;
   }
+  if (state.buyerIndexPromise) {
+    await state.buyerIndexPromise;
+    return;
+  }
   showLoading("buyer-loading", true);
-  state.byBuyer = await loadBuyers();
+  state.buyerIndexPromise = loadBuyers();
+  state.byBuyer = await state.buyerIndexPromise;
+  state.buyerIndexPromise = null;
   showLoading("buyer-loading", false);
   renderBuyerOptions();
 }
@@ -251,7 +266,7 @@ function renderBuyer(buyerName) {
   renderBarList(
     elements["buyer-supplier-chart"],
     data.top_suppliers.map((row) => ({ label: row.supplier, value: row.allocated_awarded_value_eur })),
-    { formatValue: formatEUR }
+    { formatValue: formatEUR, onClickLabel: (row) => navigateToCompany(row.label) }
   );
   renderContractSummaryTable(elements["buyer-contracts-table"], data.contracts, 50);
 }
@@ -260,8 +275,14 @@ async function ensureContracts() {
   if (state.contracts) {
     return;
   }
+  if (state.contractsPromise) {
+    await state.contractsPromise;
+    return;
+  }
   showLoading("contracts-loading", true);
-  state.contracts = await loadContracts();
+  state.contractsPromise = loadContracts();
+  state.contracts = await state.contractsPromise;
+  state.contractsPromise = null;
   showLoading("contracts-loading", false);
   populateContractYears();
   renderContractsTable();
@@ -288,8 +309,8 @@ function renderContractsTable() {
 
   renderTable(elements["contracts-table"], [
     { header: "Title", value: (row) => row.title },
-    { header: "Buyer", value: (row) => row.buyer_name },
-    { header: "Supplier", value: (row) => row.supplier_name || "Unknown" },
+    { header: "Buyer", value: (row) => row.buyer_name ? entityButton(row.buyer_name, () => navigateToBuyer(row.buyer_name)) : "Unknown" },
+    { header: "Supplier", value: (row) => supplierButtons(row) },
     { header: "Category", value: (row) => row.category },
     { header: "Published", value: (row) => formatDate(row.publication_date) },
     { header: "Value", value: (row) => formatEUR(row.contract_value_eur), numeric: true },
@@ -301,12 +322,85 @@ function renderContractsTable() {
 function renderContractSummaryTable(container, rows, limit) {
   renderTable(container, [
     { header: "Title", value: (row) => row.title },
-    { header: "Buyer", value: (row) => row.buyer_name },
-    { header: "Supplier", value: (row) => row.supplier_name || row.supplier_display_name || "Unknown" },
+    { header: "Buyer", value: (row) => row.buyer_name ? entityButton(row.buyer_name, () => navigateToBuyer(row.buyer_name)) : "Unknown" },
+    { header: "Supplier", value: (row) => supplierButtons(row) },
     { header: "Category", value: (row) => row.category },
     { header: "Date", value: (row) => formatDate(row.award_date || row.publication_date) },
     { header: "Awarded", value: (row) => formatEUR(row.allocated_awarded_value_eur ?? row.awarded_value_eur), numeric: true }
   ], rows ?? [], { limit });
+}
+
+function activateTab(tab) {
+  document.querySelectorAll(".tab").forEach((node) => node.classList.toggle("is-active", node.dataset.tab === tab));
+  document.querySelectorAll(".view").forEach((node) => node.classList.toggle("is-active", node.id === tab));
+  if (tab === "company") ensureCompanyIndex();
+  if (tab === "buyer") ensureBuyerIndex();
+  if (tab === "contracts") ensureContracts();
+}
+
+async function navigateToCompany(companyName) {
+  if (!companyName) return;
+  activateTab("company");
+  await ensureCompanyIndex();
+  const matches = matchingKeys(state.byCompany, companyName, 200).filter((name) => name !== companyName);
+  fillSelect(elements["company-select"], [companyName, ...matches]);
+  elements["company-search"].value = companyName;
+  renderCompany(companyName);
+  elements["company-title"].scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function navigateToBuyer(buyerName) {
+  if (!buyerName) return;
+  activateTab("buyer");
+  await ensureBuyerIndex();
+  const matches = matchingKeys(state.byBuyer, buyerName, 200).filter((name) => name !== buyerName);
+  fillSelect(elements["buyer-select"], [buyerName, ...matches]);
+  elements["buyer-search"].value = buyerName;
+  renderBuyer(buyerName);
+  elements["buyer-title"].scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function linkedInsight(name, value, onClick) {
+  const fragment = document.createDocumentFragment();
+  fragment.append(entityButton(name, onClick), `: ${value}`);
+  return fragment;
+}
+
+function entityButton(label, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "link-button";
+  button.textContent = label;
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function supplierButtons(row) {
+  const normalized = row.supplier_normalized_names?.length
+    ? row.supplier_normalized_names
+    : row.supplier_normalized
+      ? row.supplier_normalized.split(";").map((name) => name.trim()).filter(Boolean)
+      : [];
+
+  const display = row.supplier_names?.length
+    ? row.supplier_names
+    : row.supplier_name
+      ? row.supplier_name.split(";").map((name) => name.trim()).filter(Boolean)
+      : row.supplier_display_name
+        ? [row.supplier_display_name]
+        : normalized;
+
+  if (normalized.length === 0 && display.length === 0) {
+    return "Unknown";
+  }
+
+  const list = document.createElement("div");
+  list.className = "name-list";
+  const targets = normalized.length ? normalized : display;
+  targets.forEach((target, index) => {
+    list.append(entityButton(display[index] ?? target, () => navigateToCompany(target)));
+  });
+  return list;
 }
 
 function exportFilteredContracts() {

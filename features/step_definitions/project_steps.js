@@ -242,6 +242,15 @@ Then("the dashboard script should be available", async function () {
   assert.match(script, /loadInitialData/);
 });
 
+Then("the dashboard script should include company and buyer navigation", async function () {
+  const response = await fetch(`http://127.0.0.1:${this.dashboardPort}/app.js`);
+  assert.equal(response.status, 200);
+  const script = await response.text();
+  assert.match(script, /navigateToCompany/);
+  assert.match(script, /navigateToBuyer/);
+  assert.match(script, /entityButton/);
+});
+
 Then("the summary data should be available through the server", async function () {
   const response = await fetch(`http://127.0.0.1:${this.dashboardPort}/data/processed/summary.json`);
   assert.equal(response.status, 200);

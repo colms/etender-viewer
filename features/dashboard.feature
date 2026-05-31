@@ -6,4 +6,5 @@ Feature: Serve the local dashboard
     When I start the local dashboard server
     Then the dashboard page should be available
     And the dashboard script should be available
+    And the dashboard script should include company and buyer navigation
     And the summary data should be available through the server

@@ -20,10 +20,16 @@ export function renderBarList(container, rows, options = {}) {
     const item = document.createElement("div");
     item.className = "bar-row";
 
-    const label = document.createElement("div");
+    const label = options.onClickLabel
+      ? document.createElement("button")
+      : document.createElement("div");
     label.className = "bar-label";
     label.title = row.label;
     label.textContent = row.label;
+    if (options.onClickLabel) {
+      label.type = "button";
+      label.addEventListener("click", () => options.onClickLabel(row));
+    }
 
     const track = document.createElement("div");
     track.className = "bar-track";

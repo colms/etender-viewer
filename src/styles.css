@@ -262,6 +262,34 @@ button {
   white-space: nowrap;
 }
 
+button.bar-label,
+.link-button {
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--teal);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+button.bar-label:hover,
+button.bar-label:focus-visible,
+.link-button:hover,
+.link-button:focus-visible {
+  background: transparent;
+  color: var(--green);
+}
+
+.name-list {
+  display: grid;
+  gap: 4px;
+}
+
 .bar-track {
   height: 12px;
   overflow: hidden;
