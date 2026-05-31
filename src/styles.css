@@ -193,12 +193,17 @@ main {
 
 .dashboard-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 14px;
   margin-bottom: 14px;
 }
 
+#contract-insights .dashboard-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .panel {
+  min-width: 0;
   padding: 18px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -250,7 +255,7 @@ button {
 
 .bar-row {
   display: grid;
-  grid-template-columns: minmax(130px, 1fr) minmax(110px, 2fr) auto;
+  grid-template-columns: minmax(0, 1.1fr) minmax(72px, 1fr) minmax(58px, max-content);
   gap: 10px;
   align-items: center;
   font-size: 0.88rem;
@@ -291,6 +296,7 @@ button.bar-label:focus-visible,
 }
 
 .bar-track {
+  min-width: 0;
   height: 12px;
   overflow: hidden;
   border-radius: 999px;
@@ -305,7 +311,11 @@ button.bar-label:focus-visible,
 }
 
 .bar-value {
-  min-width: 78px;
+  min-width: 0;
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-align: right;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -322,6 +332,7 @@ button.bar-label:focus-visible,
 table {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
   font-size: 0.88rem;
 }
 
@@ -331,6 +342,7 @@ td {
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
+  overflow-wrap: anywhere;
 }
 
 th {
@@ -393,5 +405,11 @@ a {
 
   .bar-value {
     text-align: left;
+  }
+}
+
+@media (max-width: 960px) {
+  #contract-insights .dashboard-grid {
+    grid-template-columns: 1fr;
   }
 }

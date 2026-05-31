@@ -8,11 +8,12 @@ export async function loadJson(path) {
 }
 
 export async function loadInitialData() {
-  const [summary, byCategory] = await Promise.all([
+  const [summary, byCategory, contractInsights] = await Promise.all([
     loadJson("/data/processed/summary.json"),
-    loadJson("/data/processed/by-category.json")
+    loadJson("/data/processed/by-category.json"),
+    loadJson("/data/processed/contract-insights.json")
   ]);
-  return { summary, byCategory };
+  return { summary, byCategory, contractInsights };
 }
 
 export function loadCompanies() {

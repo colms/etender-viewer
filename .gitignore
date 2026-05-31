@@ -11,6 +11,7 @@ data/processed/summary.json
 data/processed/by-category.json
 data/processed/by-company.json
 data/processed/by-buyer.json
+data/processed/contract-insights.json
 
 # Local OS/editor noise.
 .DS_Store

@@ -5,7 +5,7 @@ Feature: Normalize source data
     Given a temporary project with downloaded sample eTenders CSV data
     When I run the normalizer
     Then normalization should succeed
-    And the processed JSON should contain 3 tenders
+    And the processed JSON should contain 4 tenders
     And the awarded tender should include supplier, award value, estimated value, and sector fields
     And the published tender should include estimated budget fields without inventing an award
     And the processed CSV should be written

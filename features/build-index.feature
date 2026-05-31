@@ -10,3 +10,4 @@ Feature: Build analysis indexes
     And the category index should include tender budget and supplier award share
     And the company index should allocate supplier award value
     And the buyer index should include tender and supplier breakdowns
+    And the contract insights index should include bid competitiveness metrics

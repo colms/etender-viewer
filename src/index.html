@@ -23,6 +23,7 @@
       <button class="tab" type="button" data-tab="category">Category Explorer</button>
       <button class="tab" type="button" data-tab="company">Company Explorer</button>
       <button class="tab" type="button" data-tab="buyer">Buyer Explorer</button>
+      <button class="tab" type="button" data-tab="contract-insights">Contract Insights</button>
       <button class="tab" type="button" data-tab="contracts">Contract Table</button>
     </nav>
 
@@ -147,6 +148,56 @@
         <section class="panel table-panel">
           <h3>Recent Tenders And Awards</h3>
           <div id="buyer-contracts-table"></div>
+        </section>
+      </section>
+
+      <section id="contract-insights" class="view" aria-labelledby="contract-insights-title">
+        <div class="section-heading">
+          <h2 id="contract-insights-title">Contract Insights</h2>
+          <p>Bid competitiveness, single-bid tenders, missing bid data, and sector-level patterns.</p>
+        </div>
+        <div id="contract-insights-kpis" class="kpi-grid"></div>
+        <div class="dashboard-grid">
+          <section class="panel">
+            <h3>Weakest Competition By Category</h3>
+            <div id="low-competition-category-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Median Bids By Category</h3>
+            <div id="median-bids-category-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Single Bid Or Less By Procedure</h3>
+            <div id="low-competition-procedure-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Bid Reporting By Year</h3>
+            <div id="bid-known-year-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Most Frequent Awarded Suppliers</h3>
+            <div id="frequent-awarded-suppliers-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Budget Won By Frequent Awarded Suppliers</h3>
+            <div id="budget-capture-suppliers-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Largest Award-To-Estimate Outliers</h3>
+            <div id="award-estimate-outlier-chart"></div>
+          </section>
+        </div>
+        <section class="panel table-panel">
+          <h3>Category Bid Competitiveness</h3>
+          <div id="bid-category-table"></div>
+        </section>
+        <section class="panel table-panel">
+          <h3>Frequent Awarded Suppliers</h3>
+          <div id="frequent-awarded-suppliers-table"></div>
+        </section>
+        <section class="panel table-panel">
+          <h3>Award-To-Estimate Outliers</h3>
+          <div id="award-estimate-outlier-table"></div>
         </section>
       </section>
 

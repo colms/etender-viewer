@@ -70,6 +70,7 @@ Reads `data/processed/contracts.json` and writes dashboard-friendly indexes:
 - `data/processed/by-category.json`
 - `data/processed/by-company.json`
 - `data/processed/by-buyer.json`
+- `data/processed/contract-insights.json`
 
 The company index explodes multi-supplier awards. Awarded value is split evenly across listed suppliers, recorded as `value_allocation_method: "split-evenly"`.
 
@@ -99,6 +100,17 @@ On Windows PowerShell:
 
 ```powershell
 $env:PORT=4200; npm run serve
+```
+
+Dashboard URLs are linkable. The app stores the current view and selected entity in the query string and supports normal browser back/forward navigation.
+
+Examples:
+
+```text
+http://127.0.0.1:4173/?view=contract-insights
+http://127.0.0.1:4173/?view=category&category=Construction
+http://127.0.0.1:4173/?view=company&company=Ernst%20And%20Young
+http://127.0.0.1:4173/?view=buyer&buyer=Health%20Service%20Executive%20(HSE)
 ```
 
 ## Data Source
@@ -199,6 +211,7 @@ Ignored:
 - `data/processed/by-category.json`
 - `data/processed/by-company.json`
 - `data/processed/by-buyer.json`
+- `data/processed/contract-insights.json`
 
 Tracked placeholders:
 
@@ -273,6 +286,7 @@ Do not invent missing values. Preserve original source rows in `raw`.
 - `has_award`
 - `award_published`
 - `award_published_date`
+- `award_to_estimate_percent`
 - `supplier_names`
 - `supplier_normalized_names`
 - `spend_category`
@@ -289,6 +303,13 @@ Do not invent missing values. Preserve original source rows in `raw`.
 - `by-category.json`: category totals, top buyers, supplier share by award count, and supplier share by allocated awarded value.
 - `by-company.json`: per-supplier awards, allocated awarded value, buyers served, category breakdown, buyer breakdown, yearly trend, and award list.
 - `by-buyer.json`: per-buyer tender count, estimated budget, awards, awarded value, category breakdown, supplier breakdown, yearly trend, and tender list.
+- `contract-insights.json`: bid competitiveness metrics, including zero-bid tenders, one-bid tenders, single-bid-or-less rates, median bids, average bids, frequent awarded suppliers, award-to-estimated-budget percentages, and category/procedure/year breakdowns.
+
+Supplier rankings in `contract-insights.json` are based on awarded suppliers because the current OGP CSV does not include the names of unsuccessful bidders.
+
+Award-to-estimated-budget percentages can contain source-data outliers where awarded value is much larger than estimated value. The dashboard therefore emphasizes weighted percentage, median percentage, and percentiles rather than relying on the raw average alone.
+
+The Contract Insights view also has an Award-To-Estimate Outliers section. This is intentionally separate because some source rows have estimated values such as `1`, which can produce extremely large percentages.
 
 The indexes include both tender-market metrics and award metrics:
 
@@ -307,9 +328,11 @@ The dashboard is designed around the questions most likely to matter when explor
 - Category Explorer: supplier concentration inside a sector, including supplier share by award count and awarded value.
 - Company Explorer: awards won by supplier, allocated awarded value, top buyers, category mix, and recent awards.
 - Buyer Explorer: public bodies by tender count and budget, supplier mix, category mix, and recent tenders.
+- Contract Insights: bid competitiveness, zero-bid and one-bid counts, median bids, weak competition by category, bid reporting by year, frequent awarded suppliers, and the percentage of estimated budget won by final awarded value.
+- Award-to-estimate outliers are shown in their own chart and table so unusually low estimates do not distort the main summary.
 - Contract Table: lazy-loads the full normalized dataset for search, filtering, source links, and CSV export.
 
-The dashboard loads `summary.json` and `by-category.json` first. Larger files such as `by-company.json`, `by-buyer.json`, and `contracts.json` are loaded only when their views are opened.
+The dashboard loads `summary.json`, `by-category.json`, and `contract-insights.json` first. Larger files such as `by-company.json`, `by-buyer.json`, and `contracts.json` are loaded only when their views are opened.
 
 ## Next Implementation Step
 

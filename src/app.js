@@ -17,6 +17,7 @@ import {
 const state = {
   summary: null,
   byCategory: null,
+  contractInsights: null,
   byCompany: null,
   byBuyer: null,
   contracts: null,
@@ -27,6 +28,7 @@ const state = {
 };
 
 const elements = {};
+const validTabs = new Set(["overview", "category", "company", "buyer", "contract-insights", "contracts"]);
 
 document.addEventListener("DOMContentLoaded", async () => {
   bindElements();
@@ -34,10 +36,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   bindControls();
 
   try {
-    const { summary, byCategory } = await loadInitialData();
+    const { summary, byCategory, contractInsights } = await loadInitialData();
     state.summary = summary;
     state.byCategory = byCategory;
+    state.contractInsights = contractInsights;
     renderInitialDashboard();
+    window.addEventListener("popstate", () => applyRouteFromUrl());
+    applyRouteFromUrl({ replace: true });
   } catch (error) {
     document.querySelector("main").prepend(errorNotice(error));
     setStatus("Data load failed", "Run npm run prepare before serving the dashboard.");
@@ -52,18 +57,18 @@ function bindElements() {
 
 function bindTabs() {
   document.querySelectorAll(".tab").forEach((button) => {
-    button.addEventListener("click", () => activateTab(button.dataset.tab));
+    button.addEventListener("click", () => activateTab(button.dataset.tab, { push: true }));
   });
 }
 
 function bindControls() {
-  elements["category-select"].addEventListener("change", () => renderCategory(elements["category-select"].value));
+  elements["category-select"].addEventListener("change", () => navigateToCategory(elements["category-select"].value, { push: true, scroll: false }));
   elements["company-search-button"].addEventListener("click", renderCompanyOptions);
   elements["company-search"].addEventListener("input", debounce(renderCompanyOptions, 250));
-  elements["company-select"].addEventListener("change", () => renderCompany(elements["company-select"].value));
+  elements["company-select"].addEventListener("change", () => navigateToCompany(elements["company-select"].value, { push: true, scroll: false }));
   elements["buyer-search-button"].addEventListener("click", renderBuyerOptions);
   elements["buyer-search"].addEventListener("input", debounce(renderBuyerOptions, 250));
-  elements["buyer-select"].addEventListener("change", () => renderBuyer(elements["buyer-select"].value));
+  elements["buyer-select"].addEventListener("change", () => navigateToBuyer(elements["buyer-select"].value, { push: true, scroll: false }));
 
   const rerenderContracts = debounce(renderContractsTable, 200);
   for (const id of ["contract-search", "contract-category-filter", "contract-year-filter", "contract-status-filter"]) {
@@ -76,6 +81,7 @@ function bindControls() {
 function renderInitialDashboard() {
   setStatus("Processed data loaded", `${state.summary.date_range.min} to ${state.summary.date_range.max}`);
   renderOverview();
+  renderContractInsights();
   populateCategorySelects();
   renderCategory(Object.keys(state.byCategory).sort()[0]);
 }
@@ -121,6 +127,133 @@ function renderOverview() {
     state.summary.top_buyers_by_estimated_value.slice(0, 10).map((row) => ({ label: row.buyer, value: row.estimated_value_eur })),
     { formatValue: formatEUR, onClickLabel: (row) => navigateToBuyer(row.label) }
   );
+}
+
+function renderContractInsights() {
+  const insights = state.contractInsights;
+  const overall = insights.overall;
+  renderKpis(elements["contract-insights-kpis"], [
+    ["Known bid counts", `${formatInteger(overall.known_bid_count)} of ${formatInteger(overall.total_tenders)}`],
+    ["Zero-bid tenders", formatInteger(overall.zero_bid_count)],
+    ["One-bid tenders", formatInteger(overall.one_bid_count)],
+    ["Single bid or less", formatPercent(overall.single_bid_or_less_rate)],
+    ["Median bids", safeNumber(overall.median_bids)],
+    ["Average bids", safeNumber(overall.average_bids)],
+    ["Budget won", formatPercent(insights.budget_capture.weighted_award_to_estimate_percent)],
+    ["Median budget won", formatPercentOrUnknown(insights.budget_capture.median_award_to_estimate_percent)],
+    ["P90 budget won", formatPercentOrUnknown(insights.budget_capture.p90_award_to_estimate_percent)]
+  ]);
+
+  renderBarList(
+    elements["low-competition-category-chart"],
+    insights.low_competition_categories.map((row) => ({
+      label: row.category,
+      value: row.single_bid_or_less_rate
+    })),
+    {
+      formatValue: (value) => formatPercent(value),
+      onClickLabel: (row) => navigateToCategory(row.label)
+    }
+  );
+
+  renderBarList(
+    elements["median-bids-category-chart"],
+    [...insights.by_category]
+      .filter((row) => row.median_bids !== null)
+      .sort((a, b) => Number(b.median_bids) - Number(a.median_bids))
+      .map((row) => ({ label: row.category, value: row.median_bids })),
+    {
+      formatValue: (value) => safeNumber(value),
+      onClickLabel: (row) => navigateToCategory(row.label)
+    }
+  );
+
+  renderBarList(
+    elements["low-competition-procedure-chart"],
+    insights.low_competition_procedures.map((row) => ({
+      label: row.procedure_type,
+      value: row.single_bid_or_less_rate
+    })),
+    { formatValue: (value) => formatPercent(value) }
+  );
+
+  renderBarList(
+    elements["bid-known-year-chart"],
+    insights.by_year.map((row) => ({
+      label: row.year,
+      value: row.known_bid_count
+    })),
+    { limit: 20, formatValue: formatInteger }
+  );
+
+  renderBarList(
+    elements["frequent-awarded-suppliers-chart"],
+    insights.frequent_awarded_suppliers.map((row) => ({
+      label: row.supplier,
+      value: row.award_count
+    })),
+    {
+      formatValue: formatInteger,
+      onClickLabel: (row) => navigateToCompany(row.label)
+    }
+  );
+
+  renderBarList(
+    elements["budget-capture-suppliers-chart"],
+    insights.top_budget_capture_suppliers.map((row) => ({
+      label: row.supplier,
+      value: row.weighted_award_to_estimate_percent
+    })),
+    {
+      formatValue: (value) => formatPercent(value),
+      onClickLabel: (row) => navigateToCompany(row.label)
+    }
+  );
+
+  renderBarList(
+    elements["award-estimate-outlier-chart"],
+    insights.award_to_estimate_outliers.slice(0, 10).map((row) => ({
+      label: row.title,
+      value: row.award_to_estimate_percent,
+      contract: row
+    })),
+    {
+      formatValue: (value) => formatPercent(value),
+      onClickLabel: (row) => navigateToContractSearch(row.contract.title)
+    }
+  );
+
+  renderTable(elements["bid-category-table"], [
+    { header: "Category", value: (row) => entityButton(row.category, () => navigateToCategory(row.category)) },
+    { header: "Tenders", value: (row) => formatInteger(row.total_tenders), numeric: true },
+    { header: "Known bids", value: (row) => formatInteger(row.known_bid_count), numeric: true },
+    { header: "Missing bids", value: (row) => formatInteger(row.missing_bid_count), numeric: true },
+    { header: "Zero bids", value: (row) => formatInteger(row.zero_bid_count), numeric: true },
+    { header: "One bid", value: (row) => formatInteger(row.one_bid_count), numeric: true },
+    { header: "Single or zero", value: (row) => formatPercent(row.single_bid_or_less_rate), numeric: true },
+    { header: "Median bids", value: (row) => safeNumber(row.median_bids), numeric: true },
+    { header: "Avg bids", value: (row) => safeNumber(row.average_bids), numeric: true },
+    { header: "Budget won", value: (row) => formatPercent(row.weighted_award_to_estimate_percent), numeric: true }
+  ], insights.by_category, { limit: 50 });
+
+  renderTable(elements["frequent-awarded-suppliers-table"], [
+    { header: "Supplier", value: (row) => entityButton(row.supplier, () => navigateToCompany(row.supplier)) },
+    { header: "Awards", value: (row) => formatInteger(row.award_count), numeric: true },
+    { header: "Awarded value", value: (row) => formatEUR(row.allocated_awarded_value_eur), numeric: true },
+    { header: "Estimated budget", value: (row) => formatEUR(row.allocated_estimated_value_eur), numeric: true },
+    { header: "Budget won", value: (row) => formatPercent(row.weighted_award_to_estimate_percent), numeric: true },
+    { header: "Comparable awards", value: (row) => formatInteger(row.budget_capture_count), numeric: true }
+  ], insights.frequent_awarded_suppliers, { limit: 50 });
+
+  renderTable(elements["award-estimate-outlier-table"], [
+    { header: "Title", value: (row) => row.title },
+    { header: "Buyer", value: (row) => row.buyer_name ? entityButton(row.buyer_name, () => navigateToBuyer(row.buyer_name)) : "Unknown" },
+    { header: "Supplier", value: (row) => supplierButtons(row) },
+    { header: "Category", value: (row) => row.category },
+    { header: "Estimated", value: (row) => formatEUR(row.estimated_value_eur), numeric: true },
+    { header: "Awarded", value: (row) => formatEUR(row.awarded_value_eur), numeric: true },
+    { header: "% budget won", value: (row) => formatPercentOrUnknown(row.award_to_estimate_percent), numeric: true }
+  ], insights.award_to_estimate_outliers, { limit: 50 });
 }
 
 function renderInsights(items) {
@@ -314,6 +447,7 @@ function renderContractsTable() {
     { header: "Category", value: (row) => row.category },
     { header: "Published", value: (row) => formatDate(row.publication_date) },
     { header: "Value", value: (row) => formatEUR(row.contract_value_eur), numeric: true },
+    { header: "% budget won", value: (row) => formatPercentOrUnknown(row.award_to_estimate_percent), numeric: true },
     { header: "CPV", value: (row) => row.main_cpv || "Unknown" },
     { header: "Source", value: (row) => sourceLink(row.notice_url) }
   ], filtered, { limit: 100 });
@@ -326,19 +460,26 @@ function renderContractSummaryTable(container, rows, limit) {
     { header: "Supplier", value: (row) => supplierButtons(row) },
     { header: "Category", value: (row) => row.category },
     { header: "Date", value: (row) => formatDate(row.award_date || row.publication_date) },
-    { header: "Awarded", value: (row) => formatEUR(row.allocated_awarded_value_eur ?? row.awarded_value_eur), numeric: true }
+    { header: "Awarded", value: (row) => formatEUR(row.allocated_awarded_value_eur ?? row.awarded_value_eur), numeric: true },
+    { header: "% budget won", value: (row) => formatPercentOrUnknown(row.award_to_estimate_percent), numeric: true }
   ], rows ?? [], { limit });
 }
 
-function activateTab(tab) {
+function activateTab(tab, options = {}) {
+  if (!validTabs.has(tab)) {
+    tab = "overview";
+  }
   document.querySelectorAll(".tab").forEach((node) => node.classList.toggle("is-active", node.dataset.tab === tab));
   document.querySelectorAll(".view").forEach((node) => node.classList.toggle("is-active", node.id === tab));
   if (tab === "company") ensureCompanyIndex();
   if (tab === "buyer") ensureBuyerIndex();
   if (tab === "contracts") ensureContracts();
+  if (options.push || options.replace) {
+    updateUrl({ view: tab }, options);
+  }
 }
 
-async function navigateToCompany(companyName) {
+async function navigateToCompany(companyName, options = {}) {
   if (!companyName) return;
   activateTab("company");
   await ensureCompanyIndex();
@@ -346,10 +487,15 @@ async function navigateToCompany(companyName) {
   fillSelect(elements["company-select"], [companyName, ...matches]);
   elements["company-search"].value = companyName;
   renderCompany(companyName);
-  elements["company-title"].scrollIntoView({ behavior: "smooth", block: "start" });
+  if (options.update !== false) {
+    updateUrl({ view: "company", company: companyName }, urlOptions(options));
+  }
+  if (options.scroll !== false) {
+    elements["company-title"].scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 }
 
-async function navigateToBuyer(buyerName) {
+async function navigateToBuyer(buyerName, options = {}) {
   if (!buyerName) return;
   activateTab("buyer");
   await ensureBuyerIndex();
@@ -357,7 +503,113 @@ async function navigateToBuyer(buyerName) {
   fillSelect(elements["buyer-select"], [buyerName, ...matches]);
   elements["buyer-search"].value = buyerName;
   renderBuyer(buyerName);
-  elements["buyer-title"].scrollIntoView({ behavior: "smooth", block: "start" });
+  if (options.update !== false) {
+    updateUrl({ view: "buyer", buyer: buyerName }, urlOptions(options));
+  }
+  if (options.scroll !== false) {
+    elements["buyer-title"].scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+function navigateToCategory(category, options = {}) {
+  if (!category || !state.byCategory[category]) return;
+  activateTab("category");
+  renderCategory(category);
+  if (options.update !== false) {
+    updateUrl({ view: "category", category }, urlOptions(options));
+  }
+  if (options.scroll !== false) {
+    elements["category-title"].scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+async function navigateToContractSearch(search, options = {}) {
+  if (!search) return;
+  activateTab("contracts");
+  await ensureContracts();
+  elements["contract-search"].value = search;
+  elements["contract-category-filter"].value = "";
+  elements["contract-year-filter"].value = "";
+  elements["contract-status-filter"].value = "";
+  renderContractsTable();
+  if (options.update !== false) {
+    updateUrl({ view: "contracts", search }, urlOptions(options));
+  }
+  if (options.scroll !== false) {
+    elements["contracts-title"].scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+async function applyRouteFromUrl(options = {}) {
+  const route = readRoute();
+  if (route.view === "company" && route.company) {
+    await navigateToCompany(route.company, { replace: options.replace, update: Boolean(options.replace), scroll: false });
+    return;
+  }
+  if (route.view === "buyer" && route.buyer) {
+    await navigateToBuyer(route.buyer, { replace: options.replace, update: Boolean(options.replace), scroll: false });
+    return;
+  }
+  if (route.view === "category" && route.category) {
+    navigateToCategory(route.category, { replace: options.replace, update: Boolean(options.replace), scroll: false });
+    return;
+  }
+  if (route.view === "contracts" && route.search) {
+    await navigateToContractSearch(route.search, { replace: options.replace, update: Boolean(options.replace), scroll: false });
+    return;
+  }
+  activateTab(route.view, options.replace ? { replace: true } : {});
+}
+
+function readRoute() {
+  const params = new URLSearchParams(window.location.search);
+  const view = params.get("view") || "overview";
+  return {
+    view: validTabs.has(view) ? view : "overview",
+    category: params.get("category") || "",
+    company: params.get("company") || "",
+    buyer: params.get("buyer") || "",
+    search: params.get("search") || ""
+  };
+}
+
+function updateUrl(route, options = {}) {
+  const url = new URL(window.location.href);
+  url.search = "";
+  if (route.view && route.view !== "overview") {
+    url.searchParams.set("view", route.view);
+  }
+  if (route.category) {
+    url.searchParams.set("category", route.category);
+  }
+  if (route.company) {
+    url.searchParams.set("company", route.company);
+  }
+  if (route.buyer) {
+    url.searchParams.set("buyer", route.buyer);
+  }
+  if (route.search) {
+    url.searchParams.set("search", route.search);
+  }
+
+  const next = `${url.pathname}${url.search}`;
+  const current = `${window.location.pathname}${window.location.search}`;
+  if (next === current) {
+    return;
+  }
+
+  if (options.push) {
+    window.history.pushState({}, "", next);
+  } else if (options.replace) {
+    window.history.replaceState({}, "", next);
+  }
+}
+
+function urlOptions(options) {
+  if (options.replace) {
+    return { replace: true };
+  }
+  return { push: options.push ?? true };
 }
 
 function linkedInsight(name, value, onClick) {
@@ -454,6 +706,14 @@ function objectRows(object) {
     .map(([label, value]) => ({ label, value }))
     .sort((a, b) => Number(b.value) - Number(a.value) || a.label.localeCompare(b.label))
     .slice(0, 15);
+}
+
+function safeNumber(value) {
+  return Number.isFinite(value) ? new Intl.NumberFormat("en-IE", { maximumFractionDigits: 1 }).format(value) : "Unknown";
+}
+
+function formatPercentOrUnknown(value) {
+  return Number.isFinite(value) ? formatPercent(value) : "Unknown";
 }
 
 function showLoading(id, isLoading) {

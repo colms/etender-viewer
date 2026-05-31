@@ -12,7 +12,8 @@ const sampleCsv = [
   "Tender ID,Parent Agreement ID,Contracting Authority,Name of Client Contracting Authority,Agreement Owner,Tender/Contract Name,Notice Published Date/Contract Created Date,Directive,Competition Type,Main Cpv Code,Main Cpv Code Description,Additional CPV Codes on CFT,Spend Category,Contract Type,Threshold Level,Procedure,Tender Submission Deadline,Evaluation Type,Notice Estimated Value (€),Contract Duration (Months),Cancelled Date,Award Published,Awarded Value (€),No of Bids Received,No of SMEs Bids Received,Awarded Suppliers,No of Awarded SMEs,TED Notice Link,TED CAN Link,Platform",
   "1001,NULL,Donegal County Council,NULL,NULL,Network software services,02/01/2025,Classic,Bespoke,72212200,Networking software,72212200;72710000,\"Information and Communication Technology, and Office Equipment\",Services,National,Open Procedure,14/02/2025,MEAT,75000,36,NULL,20/03/2025,70000,4,2,Acme Software Ltd,1,https://example.test/notice/1001,https://example.test/award/1001,ED Platform",
   "1002,NULL,Cork City Council,NULL,NULL,Road resurfacing works,03/01/2025,Classic,Bespoke,45233220,Road-surface work,45233220,Minor Building Works and Civils,Works,National,Open Procedure,15/02/2025,MEAT,1200000,12,NULL,NULL,NULL,5,3,NULL,NULL,https://example.test/notice/1002,NULL,ED Platform",
-  "1003,NULL,Health Service Executive,NULL,NULL,Hospital cleaning services,04/01/2025,Classic,Bespoke,90911200,Building-cleaning services,90911200,Cleaning and Sanitation Services,Services,National,Open Procedure,16/02/2025,MEAT,250000,24,10/01/2025,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,ED Platform"
+  "1003,NULL,Health Service Executive,NULL,NULL,Hospital cleaning services,04/01/2025,Classic,Bespoke,90911200,Building-cleaning services,90911200,Cleaning and Sanitation Services,Services,National,Open Procedure,16/02/2025,MEAT,250000,24,10/01/2025,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,ED Platform",
+  "1004,NULL,Sample County Council,NULL,NULL,Placeholder estimate award,05/01/2025,Classic,Bespoke,72212200,Networking software,72212200,\"Information and Communication Technology, and Office Equipment\",Services,National,Open Procedure,17/02/2025,MEAT,1,12,NULL,21/03/2025,1000000,1,1,Placeholder Supplier Ltd,1,https://example.test/notice/1004,https://example.test/award/1004,ED Platform"
 ].join("\n");
 
 Given("a temporary project with a configured CSV source", async function () {
@@ -114,12 +115,12 @@ Then("the failure should mention the configured source", function () {
 
 Then("normalization should succeed", function () {
   assert.equal(this.lastRun.code, 0, this.lastRun.combined);
-  assert.match(this.lastRun.combined, /Normalized 3 tenders\./);
+  assert.match(this.lastRun.combined, /Normalized 4 tenders\./);
 });
 
 Then("the index build should succeed", function () {
   assert.equal(this.lastRun.code, 0, this.lastRun.combined);
-  assert.match(this.lastRun.combined, /Built indexes for 3 tenders\./);
+  assert.match(this.lastRun.combined, /Built indexes for 4 tenders\./);
 });
 
 Then("the processed JSON should contain {int} tenders", async function (count) {
@@ -135,6 +136,7 @@ Then("the awarded tender should include supplier, award value, estimated value, 
   assert.equal(awarded.award_date, "2025-03-20");
   assert.equal(awarded.awarded_value_eur, 70000);
   assert.equal(awarded.estimated_value_eur, 75000);
+  assert.equal(Number(awarded.award_to_estimate_percent.toFixed(2)), 93.33);
   assert.equal(awarded.contract_value_eur, 70000);
   assert.equal(awarded.value_confidence, "exact");
   assert.deepEqual(awarded.supplier_names, ["Acme Software Ltd"]);
@@ -166,32 +168,33 @@ Then("the processed CSV should be written", async function () {
 
 Then("the summary index should include tender and award totals", async function () {
   const summary = await readJson(path.join(this.tempRoot, "data", "processed", "summary.json"));
-  assert.equal(summary.total_tenders, 3);
-  assert.equal(summary.total_contracts, 1);
-  assert.equal(summary.total_estimated_value_eur, 1525000);
-  assert.equal(summary.total_awarded_value_eur, 70000);
-  assert.equal(summary.unique_suppliers, 1);
-  assert.equal(summary.unique_buyers, 3);
-  assert.deepEqual(summary.date_range, { min: "2025-01-02", max: "2025-01-04" });
-  assert.deepEqual(summary.award_date_range, { min: "2025-03-20", max: "2025-03-20" });
-  assert.equal(summary.tenders_by_category["ICT / Software"], 1);
+  assert.equal(summary.total_tenders, 4);
+  assert.equal(summary.total_contracts, 2);
+  assert.equal(summary.total_estimated_value_eur, 1525001);
+  assert.equal(summary.total_awarded_value_eur, 1070000);
+  assert.equal(summary.unique_suppliers, 2);
+  assert.equal(summary.unique_buyers, 4);
+  assert.deepEqual(summary.date_range, { min: "2025-01-02", max: "2025-01-05" });
+  assert.deepEqual(summary.award_date_range, { min: "2025-03-20", max: "2025-03-21" });
+  assert.equal(summary.tenders_by_category["ICT / Software"], 2);
   assert.equal(summary.tenders_by_category.Construction, 1);
   assert.equal(summary.tenders_by_category.Cleaning, 1);
-  assert.equal(summary.awards_by_category["ICT / Software"], 1);
+  assert.equal(summary.awards_by_category["ICT / Software"], 2);
   assert.equal(summary.value_allocation_method, "split-evenly");
 });
 
 Then("the category index should include tender budget and supplier award share", async function () {
   const byCategory = await readJson(path.join(this.tempRoot, "data", "processed", "by-category.json"));
   const ict = byCategory["ICT / Software"];
-  assert.equal(ict.total_tenders, 1);
-  assert.equal(ict.total_contracts, 1);
-  assert.equal(ict.total_estimated_value_eur, 75000);
-  assert.equal(ict.total_awarded_value_eur, 70000);
-  assert.equal(ict.top_suppliers_by_count[0].supplier, "Acme Software");
-  assert.equal(ict.top_suppliers_by_count[0].award_count, 1);
-  assert.equal(ict.top_suppliers_by_count[0].percent_of_category_contracts, 100);
-  assert.equal(ict.top_suppliers_by_count[0].percent_of_category_value, 100);
+  assert.equal(ict.total_tenders, 2);
+  assert.equal(ict.total_contracts, 2);
+  assert.equal(ict.total_estimated_value_eur, 75001);
+  assert.equal(ict.total_awarded_value_eur, 1070000);
+  const acme = ict.suppliers.find((supplier) => supplier.supplier === "Acme Software");
+  assert.ok(acme);
+  assert.equal(acme.award_count, 1);
+  assert.equal(acme.percent_of_category_contracts, 50);
+  assert.equal(Number(acme.percent_of_category_value.toFixed(2)), 6.54);
   assert.equal(ict.top_buyers_by_tender_count[0].buyer, "Donegal County Council");
 });
 
@@ -226,12 +229,44 @@ Then("the buyer index should include tender and supplier breakdowns", async func
   assert.deepEqual(cork.top_suppliers, []);
 });
 
+Then("the contract insights index should include bid competitiveness metrics", async function () {
+  const insights = await readJson(path.join(this.tempRoot, "data", "processed", "contract-insights.json"));
+  assert.equal(insights.overall.total_tenders, 4);
+  assert.equal(insights.overall.known_bid_count, 3);
+  assert.equal(insights.overall.missing_bid_count, 1);
+  assert.equal(insights.overall.zero_bid_count, 0);
+  assert.equal(insights.overall.one_bid_count, 1);
+  assert.equal(insights.overall.median_bids, 4);
+  assert.equal(Number(insights.overall.average_bids.toFixed(2)), 3.33);
+  assert.equal(insights.budget_capture.award_to_estimate_count, 2);
+  assert.equal(Number(insights.budget_capture.weighted_award_to_estimate_percent.toFixed(2)), 70.16);
+  assert.equal(Number(insights.budget_capture.median_award_to_estimate_percent.toFixed(2)), 50000046.67);
+
+  const construction = insights.by_category.find((row) => row.category === "Construction");
+  assert.ok(construction);
+  assert.equal(construction.known_bid_count, 1);
+  assert.equal(construction.median_bids, 5);
+
+  const cleaning = insights.by_category.find((row) => row.category === "Cleaning");
+  assert.ok(cleaning);
+  assert.equal(cleaning.missing_bid_count, 1);
+
+  const frequentAcme = insights.frequent_awarded_suppliers.find((supplier) => supplier.supplier === "Acme Software");
+  assert.ok(frequentAcme);
+  assert.equal(frequentAcme.award_count, 1);
+  assert.equal(Number(frequentAcme.weighted_award_to_estimate_percent.toFixed(2)), 93.33);
+  assert.equal(insights.award_to_estimate_outliers[0].id, "sample-etenders:1001");
+  assert.equal(Number(insights.award_to_estimate_outliers[0].award_to_estimate_percent.toFixed(2)), 93.33);
+  assert.ok(!insights.award_to_estimate_outliers.some((row) => row.id === "sample-etenders:1004"));
+});
+
 Then("the dashboard page should be available", async function () {
   const response = await fetch(`http://127.0.0.1:${this.dashboardPort}/`);
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /Irish eTenders Dashboard/);
   assert.match(html, /Category Explorer/);
+  assert.match(html, /Contract Insights/);
   assert.match(html, /Contract Table/);
 });
 
@@ -248,6 +283,9 @@ Then("the dashboard script should include company and buyer navigation", async f
   const script = await response.text();
   assert.match(script, /navigateToCompany/);
   assert.match(script, /navigateToBuyer/);
+  assert.match(script, /applyRouteFromUrl/);
+  assert.match(script, /updateUrl/);
+  assert.match(script, /navigateToContractSearch/);
   assert.match(script, /entityButton/);
 });
 
@@ -255,8 +293,16 @@ Then("the summary data should be available through the server", async function (
   const response = await fetch(`http://127.0.0.1:${this.dashboardPort}/data/processed/summary.json`);
   assert.equal(response.status, 200);
   const summary = await response.json();
-  assert.equal(summary.total_tenders, 3);
-  assert.equal(summary.total_contracts, 1);
+  assert.equal(summary.total_tenders, 4);
+  assert.equal(summary.total_contracts, 2);
+});
+
+Then("the contract insights data should be available through the server", async function () {
+  const response = await fetch(`http://127.0.0.1:${this.dashboardPort}/data/processed/contract-insights.json`);
+  assert.equal(response.status, 200);
+  const insights = await response.json();
+  assert.equal(insights.overall.total_tenders, 4);
+  assert.equal(insights.overall.known_bid_count, 3);
 });
 
 After(async function () {

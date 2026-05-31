@@ -95,6 +95,7 @@ function normalizeOgpEtendersRecord(record, context) {
   const sourceNoticeUrl = cleanText(record.notice_url);
   const hasAward = awardPublished || awardedValue !== null || supplierName !== "";
   const valueChoice = awardedValue ?? estimatedValue;
+  const awardToEstimateRatio = calculateAwardToEstimateRatio(awardedValue, estimatedValue);
   const valueConfidence = awardedValue !== null
     ? "exact"
     : estimatedValue !== null
@@ -133,6 +134,8 @@ function normalizeOgpEtendersRecord(record, context) {
     award_published: awardPublished,
     estimated_value_eur: estimatedValue,
     awarded_value_eur: awardedValue,
+    award_to_estimate_ratio: awardToEstimateRatio,
+    award_to_estimate_percent: awardToEstimateRatio === null ? null : awardToEstimateRatio * 100,
     contract_value_eur: valueChoice,
     budget_value_eur: estimatedValue,
     value_confidence: valueConfidence,
@@ -396,6 +399,7 @@ function contractsToCsv(contracts) {
     ["tender_submission_deadline", (row) => row.tender_submission_deadline],
     ["estimated_value_eur", (row) => row.estimated_value_eur],
     ["awarded_value_eur", (row) => row.awarded_value_eur],
+    ["award_to_estimate_percent", (row) => row.award_to_estimate_percent],
     ["contract_value_eur", (row) => row.contract_value_eur],
     ["value_confidence", (row) => row.value_confidence],
     ["category", (row) => row.category],
@@ -410,6 +414,14 @@ function contractsToCsv(contracts) {
   ].map(([header, value]) => ({ header, value }));
 
   return toCsv(contracts, columns);
+}
+
+function calculateAwardToEstimateRatio(awardedValue, estimatedValue) {
+  if (!Number.isFinite(awardedValue) || !Number.isFinite(estimatedValue) || estimatedValue <= 0) {
+    return null;
+  }
+
+  return awardedValue / estimatedValue;
 }
 
 function sumBy(rows, getter) {
