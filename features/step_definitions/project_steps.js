@@ -27,6 +27,14 @@ Given("a temporary project with downloaded sample eTenders CSV data", async func
   await setupTemporaryProject(this, { sourceUnavailable: false, writeRawFile: true });
 });
 
+Given("a temporary project with built dashboard data", async function () {
+  await setupTemporaryProject(this, { sourceUnavailable: false, writeRawFile: true });
+  const normalizeRun = await runNodeScript("scripts/normalize.js", this.tempRoot);
+  assert.equal(normalizeRun.code, 0, normalizeRun.combined);
+  const buildRun = await runNodeScript("scripts/build-index.js", this.tempRoot);
+  assert.equal(buildRun.code, 0, buildRun.combined);
+});
+
 When("I run the downloader", async function () {
   this.lastRun = await runNodeScript("scripts/download.js", this.tempRoot);
   this.runs ??= [];
@@ -49,6 +57,22 @@ When("I run the normalizer", async function () {
 
 When("I run the index builder", async function () {
   this.lastRun = await runNodeScript("scripts/build-index.js", this.tempRoot);
+});
+
+When("I start the local dashboard server", async function () {
+  const port = await freePort();
+  this.dashboardPort = port;
+  this.dashboardServer = spawn(process.execPath, ["scripts/serve.js"], {
+    cwd: repoRoot,
+    env: {
+      ...process.env,
+      ETENDER_ROOT_DIR: this.tempRoot,
+      ETENDER_SRC_DIR: path.join(repoRoot, "src"),
+      PORT: String(port)
+    },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  await waitForServer(this.dashboardServer, port);
 });
 
 Then("the download should succeed", function () {
@@ -202,8 +226,33 @@ Then("the buyer index should include tender and supplier breakdowns", async func
   assert.deepEqual(cork.top_suppliers, []);
 });
 
+Then("the dashboard page should be available", async function () {
+  const response = await fetch(`http://127.0.0.1:${this.dashboardPort}/`);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /Irish eTenders Dashboard/);
+  assert.match(html, /Category Explorer/);
+  assert.match(html, /Contract Table/);
+});
+
+Then("the dashboard script should be available", async function () {
+  const response = await fetch(`http://127.0.0.1:${this.dashboardPort}/app.js`);
+  assert.equal(response.status, 200);
+  const script = await response.text();
+  assert.match(script, /loadInitialData/);
+});
+
+Then("the summary data should be available through the server", async function () {
+  const response = await fetch(`http://127.0.0.1:${this.dashboardPort}/data/processed/summary.json`);
+  assert.equal(response.status, 200);
+  const summary = await response.json();
+  assert.equal(summary.total_tenders, 3);
+  assert.equal(summary.total_contracts, 1);
+});
+
 After(async function () {
   await stopServer(this);
+  await stopDashboardServer(this);
   if (this.tempRoot) {
     await rm(this.tempRoot, { recursive: true, force: true });
   }
@@ -314,6 +363,53 @@ function runNodeScript(scriptPath, rootDir) {
       });
     });
   });
+}
+
+function freePort() {
+  return new Promise((resolve) => {
+    const server = createServer();
+    server.listen(0, "127.0.0.1", () => {
+      const port = server.address().port;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+function waitForServer(child, port) {
+  return new Promise((resolve, reject) => {
+    let output = "";
+    const timeout = setTimeout(() => {
+      reject(new Error(`Dashboard server did not start: ${output}`));
+    }, 5000);
+
+    child.stdout.on("data", (chunk) => {
+      output += chunk;
+      if (output.includes(`http://127.0.0.1:${port}/`)) {
+        clearTimeout(timeout);
+        resolve();
+      }
+    });
+    child.stderr.on("data", (chunk) => {
+      output += chunk;
+    });
+    child.on("exit", (code) => {
+      clearTimeout(timeout);
+      reject(new Error(`Dashboard server exited with ${code}: ${output}`));
+    });
+  });
+}
+
+async function stopDashboardServer(world) {
+  if (!world.dashboardServer) {
+    return;
+  }
+
+  await new Promise((resolve) => {
+    world.dashboardServer.once("exit", resolve);
+    world.dashboardServer.kill();
+    setTimeout(resolve, 1000);
+  });
+  world.dashboardServer = null;
 }
 
 async function readJson(filePath) {

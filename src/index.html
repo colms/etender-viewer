@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Irish eTenders Dashboard</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <header class="app-header">
+      <div>
+        <p class="eyebrow">Local procurement analysis</p>
+        <h1>Irish eTenders Dashboard</h1>
+      </div>
+      <div class="status-panel" aria-live="polite">
+        <span id="data-status">Loading data</span>
+        <span id="data-range">-</span>
+      </div>
+    </header>
+
+    <nav class="tabs" aria-label="Dashboard views">
+      <button class="tab is-active" type="button" data-tab="overview">Overview</button>
+      <button class="tab" type="button" data-tab="category">Category Explorer</button>
+      <button class="tab" type="button" data-tab="company">Company Explorer</button>
+      <button class="tab" type="button" data-tab="buyer">Buyer Explorer</button>
+      <button class="tab" type="button" data-tab="contracts">Contract Table</button>
+    </nav>
+
+    <main>
+      <section id="overview" class="view is-active" aria-labelledby="overview-title">
+        <div class="section-heading">
+          <h2 id="overview-title">Market Overview</h2>
+          <p>Budget, awards, buyers, suppliers, and sector concentration at a glance.</p>
+        </div>
+        <div id="overview-kpis" class="kpi-grid"></div>
+        <div id="overview-insights" class="insight-strip"></div>
+        <div class="dashboard-grid">
+          <section class="panel">
+            <h3>Tender Budget By Sector</h3>
+            <div id="category-budget-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Awards By Sector</h3>
+            <div id="category-awards-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Awarded Value By Year</h3>
+            <div id="awarded-year-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Top Buyers By Estimated Budget</h3>
+            <div id="top-buyers-chart"></div>
+          </section>
+        </div>
+      </section>
+
+      <section id="category" class="view" aria-labelledby="category-title">
+        <div class="section-heading">
+          <h2 id="category-title">Category Explorer</h2>
+          <p>Find supplier concentration and buyer demand inside a sector.</p>
+        </div>
+        <div class="toolbar">
+          <label>
+            Category
+            <select id="category-select"></select>
+          </label>
+        </div>
+        <div id="category-kpis" class="kpi-grid"></div>
+        <div class="dashboard-grid">
+          <section class="panel">
+            <h3>Top Suppliers By Award Count</h3>
+            <div id="category-supplier-count-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Top Suppliers By Awarded Value</h3>
+            <div id="category-supplier-value-chart"></div>
+          </section>
+        </div>
+        <section class="panel table-panel">
+          <h3>Supplier Share</h3>
+          <div id="category-supplier-table"></div>
+        </section>
+      </section>
+
+      <section id="company" class="view" aria-labelledby="company-title">
+        <div class="section-heading">
+          <h2 id="company-title">Company Explorer</h2>
+          <p>Search winners, then inspect buyers, sectors, yearly awards, and contract list.</p>
+        </div>
+        <div class="toolbar">
+          <label>
+            Company search
+            <input id="company-search" type="search" placeholder="Type a supplier name">
+          </label>
+          <button id="company-search-button" type="button">Search</button>
+          <label>
+            Company
+            <select id="company-select"></select>
+          </label>
+        </div>
+        <div id="company-loading" class="notice is-hidden">Loading company index...</div>
+        <div id="company-kpis" class="kpi-grid"></div>
+        <div class="dashboard-grid">
+          <section class="panel">
+            <h3>Categories Won In</h3>
+            <div id="company-category-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Top Buyers</h3>
+            <div id="company-buyer-chart"></div>
+          </section>
+        </div>
+        <section class="panel table-panel">
+          <h3>Recent Awards</h3>
+          <div id="company-contracts-table"></div>
+        </section>
+      </section>
+
+      <section id="buyer" class="view" aria-labelledby="buyer-title">
+        <div class="section-heading">
+          <h2 id="buyer-title">Buyer Explorer</h2>
+          <p>Review who issues tenders, estimated budgets, award volume, and supplier mix.</p>
+        </div>
+        <div class="toolbar">
+          <label>
+            Buyer search
+            <input id="buyer-search" type="search" placeholder="Type a buyer name">
+          </label>
+          <button id="buyer-search-button" type="button">Search</button>
+          <label>
+            Buyer
+            <select id="buyer-select"></select>
+          </label>
+        </div>
+        <div id="buyer-loading" class="notice is-hidden">Loading buyer index...</div>
+        <div id="buyer-kpis" class="kpi-grid"></div>
+        <div class="dashboard-grid">
+          <section class="panel">
+            <h3>Category Mix</h3>
+            <div id="buyer-category-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Top Suppliers</h3>
+            <div id="buyer-supplier-chart"></div>
+          </section>
+        </div>
+        <section class="panel table-panel">
+          <h3>Recent Tenders And Awards</h3>
+          <div id="buyer-contracts-table"></div>
+        </section>
+      </section>
+
+      <section id="contracts" class="view" aria-labelledby="contracts-title">
+        <div class="section-heading">
+          <h2 id="contracts-title">Contract Table</h2>
+          <p>Load the full normalized dataset for detailed filtering and export.</p>
+        </div>
+        <div class="toolbar table-toolbar">
+          <label>
+            Search
+            <input id="contract-search" type="search" placeholder="Title, buyer, supplier, CPV">
+          </label>
+          <label>
+            Category
+            <select id="contract-category-filter"></select>
+          </label>
+          <label>
+            Year
+            <select id="contract-year-filter"></select>
+          </label>
+          <label>
+            Status
+            <select id="contract-status-filter">
+              <option value="">All</option>
+              <option value="awarded">Awarded</option>
+              <option value="published">Published</option>
+              <option value="cancelled">Cancelled</option>
+              <option value="unknown">Unknown</option>
+            </select>
+          </label>
+          <button id="contract-export-button" type="button">Export CSV</button>
+        </div>
+        <div id="contracts-loading" class="notice is-hidden">Loading full contract data...</div>
+        <section class="panel table-panel">
+          <div id="contracts-table-summary" class="table-summary"></div>
+          <div id="contracts-table"></div>
+        </section>
+      </section>
+    </main>
+
+    <template id="empty-template">
+      <div class="empty-state">No matching data.</div>
+    </template>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

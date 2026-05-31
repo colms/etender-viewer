@@ -16,13 +16,14 @@ Implemented:
 - CSV adapter layer in `scripts/adapters/`.
 - Normalization in `scripts/normalize.js`.
 - Index building in `scripts/build-index.js`.
+- Static dashboard in `src/`.
+- Local static server in `scripts/serve.js`.
 - Category mapping in `config/category-map.json`.
 - Supplier aliases in `config/supplier-aliases.json`.
 
 Not implemented yet:
 
-- `scripts/serve.js`
-- Dashboard files in `src/`
+- Full browser automation tests.
 
 ## Important Files
 
@@ -72,11 +73,32 @@ Reads `data/processed/contracts.json` and writes dashboard-friendly indexes:
 
 The company index explodes multi-supplier awards. Awarded value is split evenly across listed suppliers, recorded as `value_allocation_method: "split-evenly"`.
 
-Future commands are scaffolded but not implemented yet:
-
 ```bash
 npm run prepare
+```
+
+Runs download, normalize, and build.
+
+```bash
 npm run serve
+```
+
+Starts the local dashboard server. Open:
+
+```text
+http://127.0.0.1:4173/
+```
+
+Use `PORT` to choose another port:
+
+```bash
+PORT=4200 npm run serve
+```
+
+On Windows PowerShell:
+
+```powershell
+$env:PORT=4200; npm run serve
 ```
 
 ## Data Source
@@ -277,22 +299,29 @@ The indexes include both tender-market metrics and award metrics:
 - average bids where available;
 - category and year breakdowns.
 
+## Dashboard Views
+
+The dashboard is designed around the questions most likely to matter when exploring public procurement:
+
+- Overview: total tender volume, estimated budget, awarded value, top sectors, top buyers, top suppliers, and yearly trend.
+- Category Explorer: supplier concentration inside a sector, including supplier share by award count and awarded value.
+- Company Explorer: awards won by supplier, allocated awarded value, top buyers, category mix, and recent awards.
+- Buyer Explorer: public bodies by tender count and budget, supplier mix, category mix, and recent tenders.
+- Contract Table: lazy-loads the full normalized dataset for search, filtering, source links, and CSV export.
+
+The dashboard loads `summary.json` and `by-category.json` first. Larger files such as `by-company.json`, `by-buyer.json`, and `contracts.json` are loaded only when their views are opened.
+
 ## Next Implementation Step
 
-Implement the local static dashboard and server.
+Improve dashboard performance and add browser-level tests.
 
 Recommended next files:
 
-- `scripts/serve.js`
-- `src/index.html`
-- `src/styles.css`
-- `src/app.js`
-- `src/data-loader.js`
-- `src/charts.js`
-- `src/table.js`
-- `src/filters.js`
+- Add smaller search indexes so company and buyer explorers do not need to load the full 80 MB index files up front.
+- Add Playwright or another browser test harness for visual/render verification.
+- Consider adding paginated detail JSON files per company and buyer.
 
-The dashboard should load only files from `data/processed/` and should not call the live data source at runtime.
+The dashboard currently loads only files from `data/processed/` and does not call the live data source at runtime.
 
 ## Notes For LLM Agents
 

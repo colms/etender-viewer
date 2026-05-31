@@ -1,0 +1,9 @@
+Feature: Serve the local dashboard
+  The project should expose a static dashboard that reads local processed data.
+
+  Scenario: Serving the dashboard returns the app shell and processed indexes
+    Given a temporary project with built dashboard data
+    When I start the local dashboard server
+    Then the dashboard page should be available
+    And the dashboard script should be available
+    And the summary data should be available through the server

@@ -15,3 +15,6 @@ data/processed/by-buyer.json
 # Local OS/editor noise.
 .DS_Store
 Thumbs.db
+server.log
+server.out.log
+server.err.log
