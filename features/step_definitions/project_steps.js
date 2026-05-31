@@ -402,6 +402,12 @@ Then("the contract insights index should include bid competitiveness metrics", a
   assert.ok(Array.isArray(insights.incumbency_risk));
   assert.ok(insights.incumbency_risk.some((row) => row.category === "ICT / Software"));
   assert.ok(Array.isArray(insights.recurring_demand));
+  assert.ok(insights.sme_category_details["ICT / Software"]);
+  assert.ok(Array.isArray(insights.sme_category_details["ICT / Software"].buyer_targets));
+  assert.ok(Array.isArray(insights.sme_category_details["ICT / Software"].opportunity_contracts));
+  assert.ok(Array.isArray(insights.sme_category_details["ICT / Software"].buyer_year_heatmap.cells));
+  assert.ok(Array.isArray(insights.sme_category_details["ICT / Software"].opportunity_quadrant));
+  assert.ok(Array.isArray(insights.sme_category_details["ICT / Software"].funnel));
   assert.equal(insights.distributions.supplier_award_counts.find((bin) => bin.label === "1").count, 2);
   assert.equal(insights.distributions.supplier_buyers_served.find((bin) => bin.label === "1").count, 2);
   assert.equal(insights.distributions.bid_counts.find((bin) => bin.label === "1").count, 1);
@@ -467,6 +473,12 @@ Then("the dashboard page should be available", async function () {
   assert.match(html, /Buyer Openness Scorecard/);
   assert.match(html, /Recent New Entrant Winners/);
   assert.match(html, /Recurring Buyer Demand/);
+  assert.match(html, /SME Category Detail/);
+  assert.match(html, /Recommended First Targets/);
+  assert.match(html, /Opportunity Contract Examples/);
+  assert.match(html, /Buyer \/ Year Heatmap/);
+  assert.match(html, /Opportunity Quadrant/);
+  assert.match(html, /Opportunity Funnel/);
   assert.match(html, /Contract Table/);
 });
 
@@ -487,6 +499,7 @@ Then("the dashboard script should include company and buyer navigation", async f
   assert.match(script, /updateUrl/);
   assert.match(script, /navigateToContractSearch/);
   assert.match(script, /navigateToLowCompetition/);
+  assert.match(script, /navigateToSmeCategory/);
   assert.match(script, /resolveTenderDocumentLinks/);
   assert.match(script, /tenderDocsCell/);
   assert.match(script, /replaceCurrentScrollState/);

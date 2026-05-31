@@ -108,11 +108,133 @@ export function makeHistogram(values, bins) {
   });
 }
 
+export function renderHeatmap(container, heatmap, options = {}) {
+  clearElement(container);
+  if (!heatmap?.buyers?.length || !heatmap?.years?.length) {
+    container.append(emptyState());
+    return;
+  }
+
+  const max = Math.max(1, ...heatmap.cells.map((cell) => Number(cell.tender_count)));
+  const grid = document.createElement("div");
+  grid.className = "heatmap";
+  grid.style.setProperty("--heatmap-years", String(heatmap.years.length));
+
+  grid.append(heatmapCorner());
+  for (const year of heatmap.years) {
+    const header = document.createElement("div");
+    header.className = "heatmap-head";
+    header.textContent = year;
+    grid.append(header);
+  }
+
+  for (const buyer of heatmap.buyers) {
+    const label = document.createElement("div");
+    label.className = "heatmap-label";
+    label.textContent = buyer;
+    label.title = buyer;
+    grid.append(label);
+    for (const year of heatmap.years) {
+      const cell = heatmap.cells.find((entry) => entry.buyer === buyer && entry.year === year) ?? { tender_count: 0 };
+      const node = document.createElement("div");
+      node.className = "heatmap-cell";
+      node.style.opacity = String(0.18 + (Number(cell.tender_count) / max) * 0.82);
+      node.textContent = cell.tender_count ? String(cell.tender_count) : "";
+      node.title = `${buyer}, ${year}: ${cell.tender_count ?? 0} tenders`;
+      if (options.onClickCell) {
+        node.tabIndex = 0;
+        node.addEventListener("click", () => options.onClickCell(cell));
+      }
+      grid.append(node);
+    }
+  }
+
+  container.append(grid);
+}
+
+export function renderScatter(container, rows, options = {}) {
+  clearElement(container);
+  const data = (rows ?? []).filter((row) => Number.isFinite(row.x) && Number.isFinite(row.y));
+  if (data.length === 0) {
+    container.append(emptyState());
+    return;
+  }
+
+  const plot = document.createElement("div");
+  plot.className = "scatter";
+  const xAxis = document.createElement("div");
+  xAxis.className = "scatter-axis scatter-axis-x";
+  xAxis.textContent = options.xLabel ?? "";
+  const yAxis = document.createElement("div");
+  yAxis.className = "scatter-axis scatter-axis-y";
+  yAxis.textContent = options.yLabel ?? "";
+  plot.append(xAxis, yAxis);
+
+  const maxSize = Math.max(1, ...data.map((row) => Number(row.size ?? 1)));
+  for (const row of data) {
+    const point = options.onClickPoint ? document.createElement("button") : document.createElement("div");
+    point.className = "scatter-point";
+    point.style.left = `${clamp(row.x, 0, 100)}%`;
+    point.style.bottom = `${clamp(row.y, 0, 100)}%`;
+    point.style.width = `${8 + (Number(row.size ?? 1) / maxSize) * 18}px`;
+    point.style.height = point.style.width;
+    point.title = `${row.label}: ${formatPercent(row.x)} low competition, ${formatPercent(row.y)} SME-sized`;
+    if (options.onClickPoint) {
+      point.type = "button";
+      point.addEventListener("click", () => options.onClickPoint(row));
+    }
+    plot.append(point);
+  }
+
+  container.append(plot);
+}
+
+export function renderFunnel(container, rows, options = {}) {
+  clearElement(container);
+  const data = (rows ?? []).filter((row) => Number(row.value) >= 0);
+  if (data.length === 0) {
+    container.append(emptyState());
+    return;
+  }
+
+  const max = Math.max(1, Number(data[0].value));
+  const funnel = document.createElement("div");
+  funnel.className = "funnel";
+  for (const row of data) {
+    const step = document.createElement("div");
+    step.className = "funnel-step";
+    const bar = document.createElement("div");
+    bar.className = "funnel-bar";
+    bar.style.width = `${Math.max(6, (Number(row.value) / max) * 100)}%`;
+    bar.textContent = row.label;
+    const value = document.createElement("div");
+    value.className = "funnel-value";
+    value.textContent = options.formatValue ? options.formatValue(row.value, row) : new Intl.NumberFormat("en-IE").format(row.value);
+    step.append(bar, value);
+    funnel.append(step);
+  }
+  container.append(funnel);
+}
+
 export function emptyState() {
   const node = document.createElement("div");
   node.className = "empty-state";
   node.textContent = "No matching data.";
   return node;
+}
+
+function heatmapCorner() {
+  const node = document.createElement("div");
+  node.className = "heatmap-head";
+  return node;
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, Number(value)));
+}
+
+function formatPercent(value) {
+  return new Intl.NumberFormat("en-IE", { maximumFractionDigits: 1 }).format(value) + "%";
 }
 
 function percentOf(value, total) {

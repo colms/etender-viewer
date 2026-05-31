@@ -26,6 +26,7 @@
       <button class="tab" type="button" data-tab="contract-insights">Contract Insights</button>
       <button class="tab" type="button" data-tab="low-competition">Low Competition Detail</button>
       <button class="tab" type="button" data-tab="sme-opportunity">SME Opportunity</button>
+      <button class="tab" type="button" data-tab="sme-category">SME Category Detail</button>
       <button class="tab" type="button" data-tab="contracts">Contract Table</button>
     </nav>
 
@@ -376,6 +377,56 @@
         <section class="panel table-panel">
           <h3>Recurring Buyer Demand</h3>
           <div id="sme-recurring-demand-table"></div>
+        </section>
+      </section>
+
+      <section id="sme-category" class="view" aria-labelledby="sme-category-title">
+        <div class="section-heading">
+          <h2 id="sme-category-title">SME Category Detail</h2>
+          <p id="sme-category-subtitle">Category-specific buyer targets, entry examples, contract sizes, incumbency, and recurring demand.</p>
+        </div>
+        <div id="sme-category-kpis" class="kpi-grid"></div>
+        <div class="dashboard-grid">
+          <section class="panel">
+            <h3>Best Buyers In Category</h3>
+            <div id="sme-category-buyers-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Contract Size Sweet Spot</h3>
+            <div id="sme-category-value-band-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Incumbency Map</h3>
+            <div id="sme-category-incumbency-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Buyer Recurrence</h3>
+            <div id="sme-category-recurring-chart"></div>
+          </section>
+          <section class="panel">
+            <h3>Buyer / Year Heatmap</h3>
+            <div id="sme-category-heatmap"></div>
+          </section>
+          <section class="panel">
+            <h3>Opportunity Quadrant</h3>
+            <div id="sme-category-scatter"></div>
+          </section>
+          <section class="panel">
+            <h3>Opportunity Funnel</h3>
+            <div id="sme-category-funnel"></div>
+          </section>
+        </div>
+        <section class="panel table-panel">
+          <h3>Recommended First Targets</h3>
+          <div id="sme-category-buyer-table"></div>
+        </section>
+        <section class="panel table-panel">
+          <h3>New Entrant Wins In This Category</h3>
+          <div id="sme-category-new-entrant-table"></div>
+        </section>
+        <section class="panel table-panel">
+          <h3>Opportunity Contract Examples</h3>
+          <div id="sme-category-contract-table"></div>
         </section>
       </section>
 

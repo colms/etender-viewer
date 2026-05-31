@@ -392,6 +392,7 @@ function buildContractInsights(contracts) {
     new_entrant_winners: buildNewEntrantWinners(contracts),
     incumbency_risk: buildIncumbencyRisk(contracts),
     recurring_demand: buildRecurringDemand(contracts),
+    sme_category_details: buildSmeCategoryDetails(contracts),
     distributions: buildDistributions(contracts, supplierStats, buyerStats),
     by_procedure: byProcedure,
     by_year: byYear,
@@ -614,6 +615,211 @@ function buildRecurringDemand(contracts) {
     .filter((row) => row.buyer !== "Unknown" && row.tender_count >= 3 && row.active_years >= 2)
     .sort(compareBy("active_years", "tender_count", "total_estimated_value_eur", "buyer"))
     .slice(0, 100);
+}
+
+function buildSmeCategoryDetails(contracts) {
+  const supplierAwardCounts = supplierAwardCountMap(contracts);
+  const globalFirstAwards = buildNewEntrantWinners(contracts);
+  const output = {};
+
+  for (const [category, rows] of groupBy(contracts, (contract) => contract.category || "Other").entries()) {
+    const knownBidRows = rows.filter((contract) => Number.isFinite(contract.no_of_bids_received));
+    const lowBidRows = knownBidRows.filter((contract) => contract.no_of_bids_received <= 2);
+    const smeFriendlyRows = rows.filter((contract) => {
+      const value = contract.awarded_value_eur ?? contract.estimated_value_eur;
+      return Number.isFinite(value) && value <= 250000;
+    });
+
+    output[category] = roundObject({
+      category,
+      overview: {
+        tender_count: rows.length,
+        award_count: rows.filter((contract) => contract.has_award).length,
+        buyer_count: new Set(rows.map((contract) => contract.buyer_name).filter(Boolean)).size,
+        supplier_count: new Set(rows.flatMap((contract) => supplierTargets(contract))).size,
+        sme_friendly_count: smeFriendlyRows.length,
+        sme_friendly_rate: percent(smeFriendlyRows.length, rows.length),
+        low_competition_rate: percent(lowBidRows.length, knownBidRows.length),
+        median_bids: bidStats(rows).median_bids,
+        total_estimated_value_eur: sumBy(rows, (row) => row.estimated_value_eur),
+        total_awarded_value_eur: sumBy(rows, (row) => row.awarded_value_eur)
+      },
+      value_bands: buildSmeValueBands(rows),
+      buyer_targets: categoryBuyerTargets(rows, supplierAwardCounts),
+      new_entrant_winners: globalFirstAwards
+        .filter((row) => row.category === category)
+        .slice(0, 50),
+      incumbent_suppliers: categoryIncumbentSuppliers(rows),
+      recurring_buyers: categoryRecurringBuyers(rows),
+      buyer_year_heatmap: categoryBuyerYearHeatmap(rows),
+      opportunity_quadrant: categoryOpportunityQuadrant(rows),
+      funnel: categoryOpportunityFunnel(rows),
+      opportunity_contracts: categoryOpportunityContracts(rows)
+    });
+  }
+
+  return Object.fromEntries(Object.entries(output).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+function categoryBuyerTargets(rows, supplierAwardCounts) {
+  return [...groupBy(rows, (contract) => contract.buyer_name || "Unknown").entries()]
+    .filter(([buyer]) => buyer !== "Unknown")
+    .map(([buyer, buyerRows]) => {
+      const knownBidRows = buyerRows.filter((contract) => Number.isFinite(contract.no_of_bids_received));
+      const lowBidRows = knownBidRows.filter((contract) => contract.no_of_bids_received <= 2);
+      const awardedRows = buyerRows.filter((contract) => contract.has_award);
+      const smeFriendlyRows = buyerRows.filter((contract) => {
+        const value = contract.awarded_value_eur ?? contract.estimated_value_eur;
+        return Number.isFinite(value) && value <= 250000;
+      });
+      const newEntrantAwards = awardedRows.filter((contract) => supplierTargets(contract).some((supplier) => (supplierAwardCounts.get(supplier) ?? 0) <= 2));
+      const years = new Set(buyerRows.map((contract) => yearOf(contract.publication_date)).filter(Boolean));
+      const target_score = (
+        percent(smeFriendlyRows.length, buyerRows.length) * 0.3
+        + percent(lowBidRows.length, knownBidRows.length) * 0.25
+        + percent(newEntrantAwards.length, awardedRows.length) * 0.25
+        + clamp(Math.log10(buyerRows.length + 1) * 20, 0, 100) * 0.1
+        + clamp(years.size * 12, 0, 100) * 0.1
+      );
+      return {
+        buyer,
+        target_score,
+        tender_count: buyerRows.length,
+        active_years: years.size,
+        latest_year: [...years].sort().at(-1) ?? "",
+        sme_friendly_count: smeFriendlyRows.length,
+        sme_friendly_rate: percent(smeFriendlyRows.length, buyerRows.length),
+        low_competition_rate: percent(lowBidRows.length, knownBidRows.length),
+        new_entrant_award_rate: percent(newEntrantAwards.length, awardedRows.length),
+        median_bids: bidStats(buyerRows).median_bids,
+        average_estimated_value_eur: average(sumBy(buyerRows, (row) => row.estimated_value_eur), buyerRows.filter((row) => row.estimated_value_eur !== null).length),
+        total_estimated_value_eur: sumBy(buyerRows, (row) => row.estimated_value_eur)
+      };
+    })
+    .filter((row) => row.tender_count >= 2)
+    .sort(compareBy("target_score", "sme_friendly_count", "tender_count", "buyer"))
+    .slice(0, 50);
+}
+
+function categoryIncumbentSuppliers(rows) {
+  const supplierStats = new Map();
+  const awardedRows = rows.filter((contract) => contract.has_award);
+  const totalValue = sumBy(awardedRows, (row) => row.awarded_value_eur);
+  for (const contract of awardedRows) {
+    for (const allocation of supplierAllocations(contract)) {
+      const stats = ensureStats(supplierStats, allocation.supplier, () => ({ supplier: allocation.supplier, award_count: 0, allocated_awarded_value_eur: 0 }));
+      stats.award_count += 1;
+      stats.allocated_awarded_value_eur += allocation.allocatedValue;
+    }
+  }
+  return [...supplierStats.values()]
+    .map((supplier) => ({
+      ...supplier,
+      award_share: percent(supplier.award_count, awardedRows.length),
+      value_share: percent(supplier.allocated_awarded_value_eur, totalValue)
+    }))
+    .sort(compareBy("award_count", "allocated_awarded_value_eur", "supplier"))
+    .slice(0, 50);
+}
+
+function categoryRecurringBuyers(rows) {
+  return [...groupBy(rows, (contract) => contract.buyer_name || "Unknown").entries()]
+    .filter(([buyer]) => buyer !== "Unknown")
+    .map(([buyer, buyerRows]) => {
+      const years = new Set(buyerRows.map((contract) => yearOf(contract.publication_date)).filter(Boolean));
+      return {
+        buyer,
+        tender_count: buyerRows.length,
+        active_years: years.size,
+        latest_year: [...years].sort().at(-1) ?? "",
+        average_estimated_value_eur: average(sumBy(buyerRows, (row) => row.estimated_value_eur), buyerRows.filter((row) => row.estimated_value_eur !== null).length),
+        median_bids: bidStats(buyerRows).median_bids
+      };
+    })
+    .filter((row) => row.tender_count >= 2)
+    .sort(compareBy("active_years", "tender_count", "buyer"))
+    .slice(0, 50);
+}
+
+function categoryBuyerYearHeatmap(rows) {
+  const recentYears = [...new Set(rows.map((contract) => yearOf(contract.publication_date)).filter(Boolean))]
+    .sort()
+    .slice(-6);
+  const topBuyers = [...groupBy(rows, (contract) => contract.buyer_name || "Unknown").entries()]
+    .filter(([buyer]) => buyer !== "Unknown")
+    .map(([buyer, buyerRows]) => ({ buyer, tender_count: buyerRows.length }))
+    .sort(compareBy("tender_count", "buyer"))
+    .slice(0, 10)
+    .map((row) => row.buyer);
+
+  const cells = [];
+  for (const buyer of topBuyers) {
+    const buyerRows = rows.filter((contract) => contract.buyer_name === buyer);
+    for (const year of recentYears) {
+      const yearRows = buyerRows.filter((contract) => yearOf(contract.publication_date) === year);
+      cells.push({
+        buyer,
+        year,
+        tender_count: yearRows.length,
+        estimated_value_eur: sumBy(yearRows, (row) => row.estimated_value_eur)
+      });
+    }
+  }
+  return { buyers: topBuyers, years: recentYears, cells };
+}
+
+function categoryOpportunityQuadrant(rows) {
+  return [...groupBy(rows, (contract) => contract.buyer_name || "Unknown").entries()]
+    .filter(([buyer]) => buyer !== "Unknown")
+    .map(([buyer, buyerRows]) => {
+      const knownBidRows = buyerRows.filter((contract) => Number.isFinite(contract.no_of_bids_received));
+      const lowBidRows = knownBidRows.filter((contract) => contract.no_of_bids_received <= 2);
+      const smeFriendlyRows = buyerRows.filter((contract) => {
+        const value = contract.awarded_value_eur ?? contract.estimated_value_eur;
+        return Number.isFinite(value) && value <= 250000;
+      });
+      return {
+        label: buyer,
+        buyer,
+        x: percent(lowBidRows.length, knownBidRows.length),
+        y: percent(smeFriendlyRows.length, buyerRows.length),
+        size: buyerRows.length,
+        average_estimated_value_eur: average(sumBy(buyerRows, (row) => row.estimated_value_eur), buyerRows.filter((row) => row.estimated_value_eur !== null).length)
+      };
+    })
+    .filter((row) => row.size >= 2)
+    .sort(compareBy("size", "x", "y", "buyer"))
+    .slice(0, 40);
+}
+
+function categoryOpportunityFunnel(rows) {
+  const smeFriendlyRows = rows.filter((contract) => {
+    const value = contract.awarded_value_eur ?? contract.estimated_value_eur;
+    return Number.isFinite(value) && value <= 250000;
+  });
+  const knownBidRows = smeFriendlyRows.filter((contract) => Number.isFinite(contract.no_of_bids_received));
+  const lowCompetitionRows = knownBidRows.filter((contract) => contract.no_of_bids_received <= 2);
+  const newEntrantRows = lowCompetitionRows.filter((contract) => supplierTargets(contract).length > 0);
+  return [
+    { label: "All category tenders", value: rows.length },
+    { label: "SME-sized", value: smeFriendlyRows.length },
+    { label: "Known bid count", value: knownBidRows.length },
+    { label: "Two bids or fewer", value: lowCompetitionRows.length },
+    { label: "Awarded supplier known", value: newEntrantRows.length }
+  ];
+}
+
+function categoryOpportunityContracts(rows) {
+  return rows
+    .filter((contract) => {
+      const value = contract.awarded_value_eur ?? contract.estimated_value_eur;
+      return Number.isFinite(value)
+        && value <= 250000
+        && (!Number.isFinite(contract.no_of_bids_received) || contract.no_of_bids_received <= 2);
+    })
+    .sort((a, b) => String(b.publication_date).localeCompare(String(a.publication_date)) || numberOrZero(a.no_of_bids_received) - numberOrZero(b.no_of_bids_received))
+    .slice(0, 100)
+    .map((contract) => contractSummary(contract));
 }
 
 function buildDistributions(contracts, supplierStats, buyerStats) {

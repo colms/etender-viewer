@@ -371,6 +371,119 @@ button.bar-label:focus-visible,
   font-variant-numeric: tabular-nums;
 }
 
+.heatmap {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.1fr) repeat(var(--heatmap-years), minmax(42px, 1fr));
+  gap: 4px;
+  overflow-x: auto;
+  font-size: 0.78rem;
+}
+
+.heatmap-head,
+.heatmap-label,
+.heatmap-cell {
+  min-height: 32px;
+  padding: 6px;
+  border-radius: 4px;
+}
+
+.heatmap-head {
+  color: var(--muted);
+  font-weight: 800;
+  text-align: center;
+}
+
+.heatmap-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.heatmap-cell {
+  background: var(--teal);
+  color: #ffffff;
+  text-align: center;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.scatter {
+  position: relative;
+  min-height: 280px;
+  border-left: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background:
+    linear-gradient(to right, transparent 49.8%, var(--line) 50%, transparent 50.2%),
+    linear-gradient(to top, transparent 49.8%, var(--line) 50%, transparent 50.2%);
+}
+
+.scatter-point {
+  position: absolute;
+  transform: translate(-50%, 50%);
+  border: 2px solid #ffffff;
+  border-radius: 999px;
+  padding: 0;
+  background: var(--coral);
+  box-shadow: 0 2px 8px rgba(23, 35, 31, 0.25);
+}
+
+button.scatter-point:hover,
+button.scatter-point:focus-visible {
+  background: var(--green);
+}
+
+.scatter-axis {
+  position: absolute;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.scatter-axis-x {
+  right: 4px;
+  bottom: 4px;
+}
+
+.scatter-axis-y {
+  top: 4px;
+  left: 6px;
+}
+
+.funnel {
+  display: grid;
+  gap: 8px;
+}
+
+.funnel-step {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) max-content;
+  gap: 10px;
+  align-items: center;
+}
+
+.funnel-bar {
+  min-height: 30px;
+  min-width: 6px;
+  padding: 7px 10px;
+  border-radius: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--green);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.funnel-value {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
 .table-panel {
   overflow: hidden;
 }
